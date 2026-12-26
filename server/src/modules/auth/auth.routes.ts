@@ -1,7 +1,6 @@
 import { Router, type Response } from "express";
 import jwt from "jsonwebtoken";
 import {
-  acceptInviteSchema,
   changePasswordSchema,
   claimAccountSchema,
   forgotPasswordSchema,
@@ -25,7 +24,7 @@ import { recordAudit } from "../audit/audit.service";
 
 const User = require("../../../models/User");
 
-const REFRESH_COOKIE = "beu_refresh";
+const REFRESH_COOKIE = "attendance_refresh";
 const ACCESS_EXPIRES = "15m";
 const REFRESH_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_FAILED_LOGINS = 5;
@@ -213,8 +212,20 @@ router.post("/register", validate({ body: registerPendingUserSchema }), async (r
     const exists = await User.findOne({ email: email.toLowerCase() });
     if (exists) return next(conflict("Email already registered"));
 
+    let departmentId = null;
+    if (departmentCode) {
+      const { DepartmentModel } = await import("../academics/models");
+      const dept = await DepartmentModel.findOne({
+        collegeId: college._id,
+        code: String(departmentCode).toUpperCase(),
+        deletedAt: null,
+      }).lean();
+      if (dept) departmentId = (dept as { _id: unknown })._id;
+    }
+
     const user = await User.create({
       collegeId: college._id,
+      departmentId,
       name,
       email: email.toLowerCase(),
       password,
@@ -252,50 +263,6 @@ router.post("/register", validate({ body: registerPendingUserSchema }), async (r
     res.status(201).json({
       message: "Registration submitted. Verify your email OTP and wait for HOD/Admin approval.",
       ...(process.env.NODE_ENV !== "production" ? { devOtp: otp } : {}),
-    });
-  } catch (err) {
-    next(err);
-  }
-});
-
-// Accept Super Admin invite for College Admin
-router.post("/accept-invite", validate({ body: acceptInviteSchema }), async (req, res, next) => {
-  try {
-    const invite = await AuthTokenModel.findOne({
-      tokenHash: hashToken(req.body.token),
-      type: "invite",
-      usedAt: null,
-    });
-    if (!invite || invite.expiresAt.getTime() < Date.now()) {
-      return next(badRequest("Invalid or expired invite token"));
-    }
-
-    const user = await User.create({
-      collegeId: invite.collegeId,
-      name: invite.name || "College Admin",
-      email: invite.email,
-      password: req.body.password,
-      role: invite.role || "college_admin",
-      status: "active",
-      active: true,
-      emailVerified: true,
-    });
-
-    invite.usedAt = new Date();
-    await invite.save();
-
-    await recordAudit({
-      collegeId: invite.collegeId ? String(invite.collegeId) : null,
-      actorId: String(user._id),
-      actorRole: normalizeRole(user.role),
-      action: "auth.accept_invite",
-      entityType: "User",
-      entityId: String(user._id),
-    });
-
-    res.status(201).json({
-      token: signAccessToken(user),
-      user: safeUser(user.toObject()),
     });
   } catch (err) {
     next(err);

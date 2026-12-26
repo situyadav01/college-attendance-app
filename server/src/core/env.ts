@@ -14,6 +14,7 @@ export const envSchema = z
     REDIS_URL: optionalUrl,
     JWT_SECRET: z.string().min(16, "JWT_SECRET must be at least 16 characters"),
     ADMIN_SECRET: z.string().min(8, "ADMIN_SECRET must be at least 8 characters"),
+    SETUP_TOKEN: z.string().optional().default(""),
     TEACHER_CODE: z.string().optional().default(""),
     CLIENT_URL: z.string().min(1).default("http://localhost:5173"),
     RATE_LIMIT_MAX: z.coerce.number().int().min(10).default(300),

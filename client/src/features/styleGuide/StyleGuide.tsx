@@ -5,7 +5,7 @@ export default function StyleGuide() {
     <div className="container">
       <div className="row" style={{ justifyContent: "space-between" }}>
         <div>
-          <h1>BEU Attendance Design System</h1>
+          <h1>College Attendance Design System</h1>
           <p className="muted">Tokens, states, and mobile-first primitives (light & dark mode)</p>
         </div>
         <ThemeToggle />

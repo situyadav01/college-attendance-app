@@ -61,7 +61,7 @@ export async function authenticateV2(req: Request, _res: Response, next: NextFun
         departmentId,
         ip: req.ip,
         userAgent: req.header("user-agent"),
-        bypassTenantScope: role === "super_admin",
+        bypassTenantScope: false,
       },
       () => next()
     );

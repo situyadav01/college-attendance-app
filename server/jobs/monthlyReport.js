@@ -48,10 +48,10 @@ const table = (rows) => `
     .join("")}
 </table>`;
 
-function buildHtml(student, monthly, semester, range) {
+function buildHtml(student, monthly, semester, range, collegeName = "College Attendance", minPct = 75) {
   return `
 <div style="font-family:Arial,sans-serif;max-width:640px;margin:auto">
-  <h2>Attendance Report - ${range.label}</h2>
+  <h2>${collegeName} — Attendance Report (${range.label})</h2>
   <p>Hi <b>${student.name}</b> (Roll No: ${student.rollNo}, ${student.branch} - Semester ${student.semester}),</p>
   <h3>This month</h3>
   ${table(monthly.rows)}
@@ -59,11 +59,24 @@ function buildHtml(student, monthly, semester, range) {
   <h3>Whole semester so far</h3>
   ${table(semester.rows)}
   <p><b>Overall semester: ${semester.overall.percentage}%</b></p>
-  <p style="color:#64748b;font-size:12px">Minimum 75% attendance is required in every subject.</p>
+  <p style="color:#64748b;font-size:12px">Minimum ${minPct}% attendance is required in every subject.</p>
 </div>`;
 }
 
 async function sendMonthlyReports(range = prevMonthRange()) {
+  let collegeName = "College Attendance";
+  let minPct = 75;
+  try {
+    const mongoose = require("mongoose");
+    const col = await mongoose.connection.db.collection("colleges").findOne({ deletedAt: null });
+    if (col) {
+      collegeName = col.settings?.emailSenderName || col.name || collegeName;
+      minPct = col.settings?.minAttendancePct || minPct;
+    }
+  } catch {
+    // fallback to generic defaults if college doc unavailable
+  }
+
   const students = await User.find({ role: "student", active: true });
   let sent = 0;
   let failed = 0;
@@ -71,7 +84,11 @@ async function sendMonthlyReports(range = prevMonthRange()) {
     try {
       const monthly = await getStudentSummary(s, { from: range.from, to: range.to });
       const semester = await getStudentSummary(s);
-      await sendMail({ to: s.email, subject: `Attendance report - ${range.label}`, html: buildHtml(s, monthly, semester, range) });
+      await sendMail({
+        to: s.email,
+        subject: `${collegeName} — Attendance report (${range.label})`,
+        html: buildHtml(s, monthly, semester, range, collegeName, minPct),
+      });
       sent++;
       await sleep(300); // small delay so we don't hit SMTP limits
     } catch (e) {

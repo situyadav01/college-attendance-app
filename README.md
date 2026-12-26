@@ -1,38 +1,25 @@
-# BEU College Attendance Management System (Multi-Tenant)
+# College Attendance Management System
 
-Production-oriented MERN + TypeScript monorepo (`packages/shared`, `server`, `client`) designed for engineering colleges affiliated to **Bihar Engineering University (BEU)**.
+A production-oriented MERN + TypeScript monorepo (`packages/shared`, `server`, `client`) designed for a **single engineering college installation**. Each college runs its own isolated copy with its own MongoDB database, branding, and attendance rules.
 
-## 10-Minute Quick Start
+## Quick Start
+See the complete step-by-step installation guide in [docs/INSTALL_FOR_YOUR_COLLEGE.md](docs/INSTALL_FOR_YOUR_COLLEGE.md).
 
-### 1. Install dependencies
 ```bash
 npm install
-```
-
-### 2. Configure environment
-```bash
 cp server/.env.example server/.env
 cp client/.env.example client/.env
+# Edit server/.env (MONGO_URI, JWT_SECRET, ADMIN_SECRET, SETUP_TOKEN)
+npm run dev:server   # http://localhost:5000 (Swagger: /api/v1/docs)
+npm run dev:client   # http://localhost:5173 (First-run setup: /setup)
 ```
-Edit `server/.env` with your `MONGO_URI`, a strong `JWT_SECRET` (16+ chars dev, 32+ chars prod), and `ADMIN_SECRET` (8+ chars).
 
-### 3. Seed demo data (2 isolated colleges)
+For local testing on a fresh DB, you can optionally load one demo college (`NODE_ENV` must not be `production`):
 ```bash
-npm run build:shared
-cd server && npx tsx src/seeds/seed.ts
-```
-Demo logins created:
-- **Super Admin**: `superadmin@beu-platform.edu` / `SuperAdmin123`
-- **College A (GEC-DEMO)**: `admin.gec@demo.edu` | `hod.cse.gec@demo.edu` | `teacher.gec@demo.edu` | `student1.gec@demo.edu` (`Password123`)
-- **College B (BCE-DEMO)**: `admin.bce@demo.edu` | `hod.cse.bce@demo.edu` | `teacher.bce@demo.edu` | `student1.bce@demo.edu` (`Password123`)
-
-### 4. Run dev servers
-```bash
-npm run dev:server   # http://localhost:5000 (docs at /api/v1/docs)
-npm run dev:client   # http://localhost:5173 (style guide at /style-guide)
+cd server && npm run seed
 ```
 
-### 5. Verify everything
+## Verify Everything
 ```bash
 npm run build
 npm run typecheck
@@ -41,6 +28,7 @@ npm test
 ```
 
 ## Documentation
+- [Install for Your College](docs/INSTALL_FOR_YOUR_COLLEGE.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Data Model & Indexes](docs/DATA_MODEL.md)
 - [Verification Rules](docs/VERIFICATION_RULES.md)
@@ -48,3 +36,6 @@ npm test
 - [API Reference](docs/API.md)
 - [Deployment Guide](docs/DEPLOYMENT.md)
 - [Operations Runbook](docs/RUNBOOK.md)
+
+## Roadmap
+A central university-wide multi-college mode (multiple colleges + Super Admin in one instance) is a possible future feature and is **NOT implemented**.

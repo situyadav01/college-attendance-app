@@ -86,12 +86,13 @@ export function ThemeToggle() {
     const next = !dark;
     setDark(next);
     document.documentElement.dataset.theme = next ? "dark" : "light";
-    localStorage.setItem("beu_theme", next ? "dark" : "light");
+    localStorage.setItem("attendance_theme", next ? "dark" : "light");
   };
 
   return (
     <button type="button" className="btn-outline" onClick={toggle} aria-label="Toggle color theme">
-      {dark ? "Light mode" : "Dark mode"}
+      <span aria-hidden="true">{dark ? "☀" : "☾"}</span>
+      <span>{dark ? "Light" : "Dark"}</span>
     </button>
   );
 }

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import AuthShell from "../components/AuthShell";
 import api from "../api/axios";
 import { errMsg } from "../utils/constants";
 
@@ -25,7 +26,8 @@ export default function ClaimAccount() {
   };
 
   return (
-    <div className="auth-box">
+    <AuthShell>
+      <div className="auth-box">
       <h2>Claim Your Account</h2>
       <p className="muted">If your college pre-registered you (e.g. via Excel import), verify your email to activate your login.</p>
       <form onSubmit={submit}>
@@ -33,7 +35,8 @@ export default function ClaimAccount() {
         {msg.text && <p className={msg.type}>{msg.text}</p>}
         <button type="submit" disabled={busy}>{busy ? "Sending OTP..." : "Send verification OTP"}</button>
       </form>
-      <p><Link to="/login">Back to login</Link></p>
-    </div>
+      <p className="muted" style={{ marginBottom: 0 }}><Link to="/login">Back to login</Link></p>
+      </div>
+    </AuthShell>
   );
 }

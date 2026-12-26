@@ -12,8 +12,6 @@ export function normalizeRole(role) {
 export function roleHome(role) {
   const r = normalizeRole(role);
   switch (r) {
-    case "super_admin":
-      return "/super-admin";
     case "college_admin":
       return "/college-admin";
     case "hod":

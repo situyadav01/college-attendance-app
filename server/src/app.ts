@@ -19,6 +19,7 @@ import adminRoutes from "../routes/adminRoutes";
 import teacherRoutes from "../routes/teacherRoutes";
 import studentRoutes from "../routes/studentRoutes";
 import authV2Routes from "./modules/auth/auth.routes";
+import setupRoutes from "./modules/setup/setup.routes";
 import collegeRoutes from "./modules/colleges/college.routes";
 import auditRoutes from "./modules/audit/audit.routes";
 import academicsRoutes from "./modules/academics/academics.routes";
@@ -48,7 +49,8 @@ function createCorsOptions(allowedOrigins: string[]): cors.CorsOptions {
 function buildFeatureRouter(authLimiter: express.RequestHandler, isV1 = true): express.Router {
   const router = express.Router();
   if (isV1) {
-    // v2 multi-tenant modular API
+    // v2 single-college modular API (retaining internal collegeId scoping)
+    router.use("/setup", setupRoutes);
     router.use("/auth/v2", authLimiter, authV2Routes);
     router.use("/colleges", collegeRoutes);
     router.use("/academics", academicsRoutes);

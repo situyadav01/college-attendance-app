@@ -2,9 +2,11 @@ import mongoose, { type Document } from "mongoose";
 import { DEFAULT_COLLEGE_SETTINGS, type CollegeSettings } from "@attendance/shared";
 
 export interface ICollege extends Document {
+  singletonKey: string;
   name: string;
   code: string;
   city: string;
+  logoUrl: string;
   status: "active" | "suspended";
   settings: CollegeSettings;
   deletedAt: Date | null;
@@ -23,7 +25,7 @@ const collegeSettingsSubSchema = new mongoose.Schema<CollegeSettings>(
       default: [...DEFAULT_COLLEGE_SETTINGS.workingDays],
     },
     rollNoRegex: { type: String, default: "^[A-Z0-9-]{4,30}$" },
-    beuRegNoRegex: { type: String, default: "^[A-Z0-9-]{4,30}$" },
+    registrationNoRegex: { type: String, default: "^[A-Z0-9-]{4,30}$" },
     leaveCountsAsPresent: { type: Boolean, default: DEFAULT_COLLEGE_SETTINGS.leaveCountsAsPresent },
     emailSenderName: { type: String, default: "College Attendance" },
     timezone: { type: String, default: DEFAULT_COLLEGE_SETTINGS.timezone },
@@ -34,9 +36,12 @@ const collegeSettingsSubSchema = new mongoose.Schema<CollegeSettings>(
 
 const collegeSchema = new mongoose.Schema<ICollege>(
   {
+    // Enforces single-college singleton at the database index level as well as service layer
+    singletonKey: { type: String, default: "primary", unique: true, immutable: true },
     name: { type: String, required: true, trim: true },
     code: { type: String, required: true, unique: true, uppercase: true, trim: true },
     city: { type: String, required: true, trim: true },
+    logoUrl: { type: String, default: "", trim: true },
     status: { type: String, enum: ["active", "suspended"], default: "active" },
     settings: { type: collegeSettingsSubSchema, default: () => ({}) },
     deletedAt: { type: Date, default: null },

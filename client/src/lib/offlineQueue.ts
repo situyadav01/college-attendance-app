@@ -11,7 +11,7 @@ export interface QueuedAttendanceItem {
   queuedAt: string;
 }
 
-const STORAGE_KEY = "beu_offline_attendance_queue";
+const STORAGE_KEY = "offline_attendance_queue";
 
 export function getOfflineQueue(): QueuedAttendanceItem[] {
   try {

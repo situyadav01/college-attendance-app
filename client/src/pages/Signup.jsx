@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import AuthShell from "../components/AuthShell";
 import { useAuth } from "../context/AuthContext";
 import { SEMESTERS, errMsg } from "../utils/constants";
 
@@ -54,7 +55,8 @@ export default function Signup() {
   };
 
   return (
-    <div className="auth-box">
+    <AuthShell>
+      <div className="auth-box">
       <h2>Request account</h2>
       <p className="muted">Student & teacher accounts require email verification and HOD/Admin approval.</p>
       <form onSubmit={submit}>
@@ -83,7 +85,8 @@ export default function Signup() {
         {error && <p className="error" role="alert">{error}</p>}
         <button type="submit" disabled={busy}>{busy ? "Submitting..." : "Submit request"}</button>
       </form>
-      <p>Already have an account? <Link to="/login">Login</Link></p>
-    </div>
+      <p className="muted" style={{ marginBottom: 0 }}>Already have an account? <Link to="/login">Login</Link></p>
+      </div>
+    </AuthShell>
   );
 }

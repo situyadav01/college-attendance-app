@@ -1,5 +1,5 @@
 /**
- * k6 Load Test Script — BEU College Attendance System
+ * k6 Load Test Script — College Attendance System
  * Targets:
  *   - Student dashboard summary < 200ms p95
  *   - Teacher marking 70 students < 300ms p95

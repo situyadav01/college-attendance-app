@@ -7,7 +7,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "start": "node dist/src/server.js",
     "dev": "tsx watch src/server.ts",
-    "seed": "node seed.js",
+    "seed": "tsx src/seeds/seed.ts",
+    "admin:reset-password": "tsx src/cli/resetAdminPassword.ts",
     "test": "jest --runInBand"
   },
   "dependencies": {

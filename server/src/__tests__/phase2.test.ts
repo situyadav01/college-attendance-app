@@ -6,13 +6,14 @@ import { sanitizeAuditValue } from "../modules/audit/audit.service";
 import { toObjectId } from "../core/utils/mongo";
 import { hashToken, generateOtp, safeEqual } from "../core/utils/crypto";
 
-describe("Phase 2 — Multi-Tenancy, RBAC, Auth Crypto & Audit Log", () => {
-  describe("RBAC permission matrix", () => {
-    it("allows super_admin to manage colleges and platform reports but not student attendance writes", () => {
-      expect(hasPermission("super_admin", "colleges", "create")).toBe(true);
-      expect(hasPermission("super_admin", "subject_catalog", "create")).toBe(true);
-      expect(hasPermission("super_admin", "attendance_sessions", "create")).toBe(false);
-      expect(hasPermission("super_admin", "users", "read")).toBe(false);
+describe("Phase 2 — Internal Data Scoping, RBAC (4 Roles), Auth Crypto & Audit Log", () => {
+  describe("RBAC permission matrix (college_admin, hod, teacher, student)", () => {
+    it("allows college_admin to manage subject_master, college settings, and users", () => {
+      expect(hasPermission("college_admin", "colleges", "update")).toBe(true);
+      expect(hasPermission("college_admin", "subject_master", "create")).toBe(true);
+      expect(hasPermission("college_admin", "subject_master", "delete")).toBe(true);
+      expect(hasPermission("college_admin", "users", "create")).toBe(true);
+      expect(hasPermission("college_admin", "audit_logs", "read")).toBe(true);
     });
 
     it("maps legacy admin role to college_admin", () => {
@@ -33,11 +34,11 @@ describe("Phase 2 — Multi-Tenancy, RBAC, Auth Crypto & Audit Log", () => {
 
       expect(hasPermission("hod", "users", "approve")).toBe(true);
       expect(hasPermission("hod", "leave_requests", "approve")).toBe(true);
-      expect(hasPermission("hod", "colleges", "create")).toBe(false);
+      expect(hasPermission("hod", "colleges", "update")).toBe(false);
     });
   });
 
-  describe("Central tenantPlugin isolation", () => {
+  describe("Central tenantPlugin internal data scoping (2-college DB fixtures)", () => {
     const collegeA = "507f1f77bcf86cd799439011";
     const collegeB = "507f1f77bcf86cd799439022";
 
@@ -47,26 +48,25 @@ describe("Phase 2 — Multi-Tenancy, RBAC, Auth Crypto & Audit Log", () => {
       mongoose.models.TenantIsolationTest ||
       mongoose.model("TenantIsolationTest", schema);
 
-    it("refuses unscoped queries when tenant context is missing", async () => {
+    it("refuses unscoped queries when collegeId context is missing", async () => {
       await expect(TestModel.find({}).exec()).rejects.toThrow(/TENANT_CONTEXT_MISSING/);
     });
 
-    it("injects collegeId automatically into queries inside tenant context", () => {
+    it("injects collegeId automatically into queries inside context", () => {
       runWithContext({ collegeId: collegeA, role: "college_admin" }, () => {
         const q = TestModel.find({ name: "Alice" });
-        // Trigger pre-find hook via getQuery after running middleware manually
         expect(q).toBeDefined();
       });
     });
 
-    it("blocks saving a document for another college (TENANT_MISMATCH)", async () => {
+    it("blocks saving a document for another collegeId fixture (TENANT_MISMATCH)", async () => {
       const doc = new TestModel({ name: "CrossTenant", collegeId: toObjectId(collegeB) });
       await expect(
         runWithContext({ collegeId: collegeA, role: "college_admin" }, () => doc.validate())
       ).rejects.toThrow(/TENANT_MISMATCH/);
     });
 
-    it("allows saving a document for the caller's own college", async () => {
+    it("allows saving a document for the caller's own collegeId", async () => {
       const doc = new TestModel({ name: "OwnTenant" });
       await expect(
         runWithContext({ collegeId: collegeA, role: "college_admin" }, () => doc.validate())
@@ -74,8 +74,8 @@ describe("Phase 2 — Multi-Tenancy, RBAC, Auth Crypto & Audit Log", () => {
       expect(String(doc.get("collegeId"))).toBe(collegeA);
     });
 
-    it("allows explicit system bypass when needed", async () => {
-      const doc = new TestModel({ name: "SystemSeed", collegeId: toObjectId(collegeB) });
+    it("allows explicit system bypass for CLI / setup / tests", async () => {
+      const doc = new TestModel({ name: "SystemFixture", collegeId: toObjectId(collegeB) });
       await expect(runWithoutTenantScope(() => doc.validate())).resolves.toBeUndefined();
     });
   });

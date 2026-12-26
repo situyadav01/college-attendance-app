@@ -4,7 +4,7 @@ import {
   createBatchSchema,
   createDepartmentSchema,
   createSectionSchema,
-  createSubjectCatalogSchema,
+  createSubjectMasterSchema,
   createSubjectOfferingSchema,
   enrollStudentsSchema,
   objectIdSchema,
@@ -25,7 +25,7 @@ import {
   EnrollmentModel,
   SectionModel,
   SemesterModel,
-  SubjectCatalogModel,
+  SubjectMasterModel,
   SubjectOfferingModel,
 } from "./models";
 import { StudentProfileModel } from "../users/profiles.model";
@@ -237,8 +237,8 @@ router.post("/sections", authorizePermission("academics", "create"), validate({ 
   }
 });
 
-/* ---------- SubjectCatalog (Global BEU syllabus) ---------- */
-router.get("/catalog", authorizePermission("subject_catalog", "read"), validate({ query: paginationQuerySchema }), async (req, res, next) => {
+/* ---------- Subject Master (college-owned) ---------- */
+router.get("/subject-master", authorizePermission("subject_master", "read"), validate({ query: paginationQuerySchema }), async (req, res, next) => {
   try {
     const { page, limit, search } = req.query as unknown as { page: number; limit: number; search?: string };
     const filter: Record<string, unknown> = { deletedAt: null };
@@ -247,8 +247,8 @@ router.get("/catalog", authorizePermission("subject_catalog", "read"), validate(
       filter.$or = [{ code: new RegExp(safe, "i") }, { name: new RegExp(safe, "i") }, { branchCode: new RegExp(safe, "i") }];
     }
     const [data, total] = await Promise.all([
-      SubjectCatalogModel.find(filter).sort({ branchCode: 1, semester: 1, code: 1 }).skip((page - 1) * limit).limit(limit).lean(),
-      SubjectCatalogModel.countDocuments(filter),
+      SubjectMasterModel.find(filter).sort({ branchCode: 1, semester: 1, code: 1 }).skip((page - 1) * limit).limit(limit).lean(),
+      SubjectMasterModel.countDocuments(filter),
     ]);
     res.json({ data, meta: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) } });
   } catch (err) {
@@ -256,10 +256,10 @@ router.get("/catalog", authorizePermission("subject_catalog", "read"), validate(
   }
 });
 
-router.post("/catalog", requireRoles("super_admin"), validate({ body: createSubjectCatalogSchema }), async (req, res, next) => {
+router.post("/subject-master", authorizePermission("subject_master", "create"), validate({ body: createSubjectMasterSchema }), async (req, res, next) => {
   try {
-    const doc = await SubjectCatalogModel.create(req.body);
-    await recordAudit({ collegeId: null, action: "subject_catalog.create", entityType: "SubjectCatalog", entityId: String(doc._id), newValue: req.body });
+    const doc = await SubjectMasterModel.create(req.body);
+    await recordAudit({ action: "subject_master.create", entityType: "SubjectMaster", entityId: String(doc._id), newValue: req.body });
     res.status(201).json({ data: doc });
   } catch (err) {
     next(err);

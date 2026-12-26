@@ -13,7 +13,7 @@ const userSchema = new mongoose.Schema(
     password: { type: String, required: true, minlength: 6 },
     role: {
       type: String,
-      enum: ["super_admin", "college_admin", "hod", "admin", "teacher", "student"],
+      enum: ["college_admin", "hod", "admin", "teacher", "student"],
       required: true,
     },
 

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import AuthShell from "../components/AuthShell";
 import { roleHome, useAuth } from "../context/AuthContext";
 import { errMsg } from "../utils/constants";
 
@@ -26,7 +27,8 @@ export default function ForceChangePassword() {
   };
 
   return (
-    <div className="auth-box">
+    <AuthShell>
+      <div className="auth-box">
       <h2>Set a new password</h2>
       <p className="muted">
         {user?.mustChangePassword
@@ -41,6 +43,7 @@ export default function ForceChangePassword() {
         <button type="submit" disabled={busy}>{busy ? "Updating..." : "Save new password"}</button>
         <button type="button" className="btn-outline" onClick={logout}>Logout</button>
       </form>
-    </div>
+      </div>
+    </AuthShell>
   );
 }

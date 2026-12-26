@@ -2,7 +2,7 @@ import type { Role } from "./roles";
 
 export type Resource =
   | "colleges"
-  | "subject_catalog"
+  | "subject_master"
   | "academics"
   | "users"
   | "subject_offerings"
@@ -21,18 +21,12 @@ export type Resource =
 
 export type Action = "create" | "read" | "update" | "delete" | "approve" | "export" | "manage";
 
-export type CanonicalRole = "super_admin" | "college_admin" | "hod" | "teacher" | "student";
+export type CanonicalRole = "college_admin" | "hod" | "teacher" | "student";
 
 /** Maps legacy MVP `admin` role to `college_admin` */
 export function normalizeRole(role: Role | string): CanonicalRole {
   if (role === "admin") return "college_admin";
-  if (
-    role === "super_admin" ||
-    role === "college_admin" ||
-    role === "hod" ||
-    role === "teacher" ||
-    role === "student"
-  ) {
+  if (role === "college_admin" || role === "hod" || role === "teacher" || role === "student") {
     return role;
   }
   return "student";
@@ -44,16 +38,14 @@ export function normalizeRole(role: Role | string): CanonicalRole {
  */
 export const PERMISSION_MATRIX: Record<Resource, Partial<Record<Action, CanonicalRole[]>>> = {
   colleges: {
-    create: ["super_admin"],
-    read: ["super_admin", "college_admin", "hod", "teacher", "student"],
-    update: ["super_admin", "college_admin"],
-    manage: ["super_admin"],
+    read: ["college_admin", "hod", "teacher", "student"],
+    update: ["college_admin"],
   },
-  subject_catalog: {
-    create: ["super_admin"],
-    read: ["super_admin", "college_admin", "hod", "teacher", "student"],
-    update: ["super_admin"],
-    delete: ["super_admin"],
+  subject_master: {
+    create: ["college_admin", "hod"],
+    read: ["college_admin", "hod", "teacher", "student"],
+    update: ["college_admin", "hod"],
+    delete: ["college_admin"],
   },
   academics: {
     create: ["college_admin", "hod"],
@@ -130,16 +122,16 @@ export const PERMISSION_MATRIX: Record<Resource, Partial<Record<Action, Canonica
     manage: ["college_admin"],
   },
   reports: {
-    read: ["super_admin", "college_admin", "hod", "teacher", "student"],
+    read: ["college_admin", "hod", "teacher", "student"],
     export: ["college_admin", "hod", "teacher", "student"],
   },
   audit_logs: {
-    read: ["super_admin", "college_admin", "hod"],
+    read: ["college_admin", "hod"],
   },
   notifications: {
-    create: ["super_admin", "college_admin", "hod", "teacher"],
-    read: ["super_admin", "college_admin", "hod", "teacher", "student"],
-    update: ["super_admin", "college_admin", "hod", "teacher", "student"],
+    create: ["college_admin", "hod", "teacher"],
+    read: ["college_admin", "hod", "teacher", "student"],
+    update: ["college_admin", "hod", "teacher", "student"],
     manage: ["college_admin"],
   },
 };

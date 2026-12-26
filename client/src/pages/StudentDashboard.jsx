@@ -1,11 +1,12 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Layout from "../components/Layout";
 import TimetableGrid from "../components/TimetableGrid";
+import { StudentHistoryTab, StudentRequestsTab } from "../components/student/StudentRequestsView";
 import { useAuth } from "../context/AuthContext";
 import api from "../api/axios";
 import { MIN_ATTENDANCE, errMsg, todayName } from "../utils/constants";
 
-const TABS = ["Attendance", "Timetable"];
+const TABS = ["Attendance", "History", "My Requests", "Timetable"];
 
 // simple advice to stay above 75% (integer maths)
 function advice(r) {
@@ -21,14 +22,49 @@ function advice(r) {
 export default function StudentDashboard() {
   const { user } = useAuth();
   const [tab, setTab] = useState(TABS[0]);
-  const [month, setMonth] = useState(""); // "" = whole semester
+  const [month, setMonth] = useState("");
   const [att, setAtt] = useState(null);
   const [entries, setEntries] = useState([]);
   const [msg, setMsg] = useState("");
 
-  useEffect(() => {
-    api.get("/student/attendance", { params: month ? { month } : {} }).then((r) => setAtt(r.data)).catch((e) => setMsg(errMsg(e)));
+  const loadAttendance = useCallback(async () => {
+    try {
+      // Prefer v2 materialized summary when viewing whole semester (updates immediately after correction approvals)
+      if (!month) {
+        const v2 = await api.get("/attendance/summary/me");
+        const v2Data = v2.data?.data;
+        if (v2Data && Array.isArray(v2Data.rows) && v2Data.rows.length > 0) {
+          setAtt({
+            rows: v2Data.rows.map((r) => ({
+              subjectId: r.offeringId?._id || r._id,
+              name: r.offeringId?.name || "Subject",
+              code: r.offeringId?.code || "-",
+              teacher: "-",
+              held: r.held,
+              attended: r.countedAttended,
+              percentage: r.percentage,
+              adviceText: r.advice?.message,
+            })),
+            overall: {
+              held: v2Data.overall.held,
+              attended: v2Data.overall.attended,
+              percentage: v2Data.overall.percentage,
+            },
+          });
+          return;
+        }
+      }
+      const r = await api.get("/student/attendance", { params: month ? { month } : {} });
+      setAtt(r.data);
+    } catch (e) {
+      setMsg(errMsg(e));
+    }
   }, [month]);
+
+  useEffect(() => {
+    loadAttendance();
+  }, [loadAttendance]);
+
   useEffect(() => {
     api.get("/student/timetable").then((r) => setEntries(r.data)).catch((e) => setMsg(errMsg(e)));
   }, []);
@@ -39,7 +75,7 @@ export default function StudentDashboard() {
   return (
     <Layout title="Student Panel" tabs={TABS} tab={tab} setTab={setTab}>
       <div className="profile">
-        <b>{user.name}</b> | Roll: {user.rollNo} | {user.branch} | Batch {user.batch} | <b>Semester {user.semester}</b>
+        <b>{user.name}</b> | Roll: {user.rollNo || "-"} | {user.branch || "-"} | Batch {user.batch || "-"} | <b>Semester {user.semester || "-"}</b>
       </div>
       {msg && <p className="error">{msg}</p>}
 
@@ -86,7 +122,7 @@ export default function StudentDashboard() {
                       <div className="bar"><div className={r.held && r.percentage < MIN_ATTENDANCE ? "fill low-fill" : "fill"} style={{ width: `${r.percentage}%` }} /></div>
                       <b className={r.held && r.percentage < MIN_ATTENDANCE ? "low" : "ok"}>{r.held ? `${r.percentage}%` : "-"}</b>
                     </td>
-                    <td><small>{month ? "" : advice(r)}</small></td>
+                    <td><small>{month ? "" : (r.adviceText || advice(r))}</small></td>
                   </tr>
                 ))}
               </tbody>
@@ -95,6 +131,9 @@ export default function StudentDashboard() {
           </div>
         </div>
       )}
+
+      {tab === "History" && <StudentHistoryTab onChanged={() => { loadAttendance(); setTab("My Requests"); }} />}
+      {tab === "My Requests" && <StudentRequestsTab />}
 
       {tab === "Timetable" && (
         <div>

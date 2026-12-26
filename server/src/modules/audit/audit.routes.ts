@@ -27,10 +27,7 @@ router.get(
   async (req, res, next) => {
     try {
       const ctx = getContext();
-      const filter: Record<string, unknown> = { _id: req.params.id };
-      if (ctx?.role !== "super_admin") {
-        filter.collegeId = ctx?.collegeId;
-      }
+      const filter: Record<string, unknown> = { _id: req.params.id, collegeId: ctx?.collegeId };
       const entry = await AuditLogModel.findOne(filter).lean();
       if (!entry) return next(notFound("Audit log entry not found"));
       res.json({ data: entry });

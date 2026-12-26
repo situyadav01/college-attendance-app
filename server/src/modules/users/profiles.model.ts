@@ -5,7 +5,7 @@ const studentProfileSchema = new mongoose.Schema(
   {
     userId: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
     rollNo: { type: String, required: true, uppercase: true, trim: true },
-    beuRegNo: { type: String, uppercase: true, trim: true, default: undefined },
+    registrationNo: { type: String, uppercase: true, trim: true, default: undefined },
     departmentId: { type: mongoose.Schema.Types.ObjectId, ref: "Department", required: true },
     batchId: { type: mongoose.Schema.Types.ObjectId, ref: "Batch", required: true },
     currentSemester: { type: Number, required: true, min: 1, max: 12 },
@@ -22,8 +22,8 @@ studentProfileSchema.plugin(tenantPlugin);
 studentProfileSchema.index({ collegeId: 1, userId: 1 }, { unique: true });
 studentProfileSchema.index({ collegeId: 1, rollNo: 1 }, { unique: true });
 studentProfileSchema.index(
-  { collegeId: 1, beuRegNo: 1 },
-  { unique: true, partialFilterExpression: { beuRegNo: { $type: "string" } } }
+  { collegeId: 1, registrationNo: 1 },
+  { unique: true, partialFilterExpression: { registrationNo: { $type: "string" } } }
 );
 studentProfileSchema.index({
   collegeId: 1,

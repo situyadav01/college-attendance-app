@@ -5,5 +5,6 @@ export * from "./schemas/common";
 export * from "./schemas/auth";
 export * from "./schemas/authV2";
 export * from "./schemas/college";
+export * from "./schemas/setup";
 export * from "./schemas/academics";
 export * from "./utils/attendance";

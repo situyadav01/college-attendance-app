@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import AuthShell from "../components/AuthShell";
 import api from "../api/axios";
 import { errMsg } from "../utils/constants";
 
@@ -27,7 +28,8 @@ export default function ResetPassword() {
   };
 
   return (
-    <div className="auth-box">
+    <AuthShell>
+      <div className="auth-box">
       <h2>Reset Password</h2>
       <form onSubmit={submit}>
         <input placeholder="Reset token" required value={token} onChange={(e) => setToken(e.target.value)} />
@@ -36,7 +38,8 @@ export default function ResetPassword() {
         {msg.text && <p className={msg.type}>{msg.text}</p>}
         <button type="submit" disabled={busy}>{busy ? "Updating..." : "Reset password"}</button>
       </form>
-      <p><Link to="/login">Back to login</Link></p>
-    </div>
+      <p className="muted" style={{ marginBottom: 0 }}><Link to="/login">Back to login</Link></p>
+      </div>
+    </AuthShell>
   );
 }

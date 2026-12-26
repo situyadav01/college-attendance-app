@@ -1,10 +1,10 @@
 export const openApiSpec = {
   openapi: "3.0.3",
   info: {
-    title: "BEU College Attendance Management API",
+    title: "College Attendance Management API",
     version: "1.0.0",
     description:
-      "Phase 1 hardened API v1 (wrapping MVP routes with Zod validation, security middleware, and structured errors). Multi-tenancy, RBAC, and academic modules follow in Phases 2-5.",
+      "Single-college attendance management API (retaining internal collegeId data scoping) with first-run setup, RBAC (college_admin, hod, teacher, student), Zod validation, security middleware, and structured errors.",
   },
   servers: [{ url: "/api/v1", description: "API v1" }],
   components: {

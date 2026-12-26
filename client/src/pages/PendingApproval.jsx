@@ -1,4 +1,5 @@
 import { Link, useLocation } from "react-router-dom";
+import AuthShell from "../components/AuthShell";
 
 export default function PendingApproval() {
   const { state } = useLocation();
@@ -6,7 +7,8 @@ export default function PendingApproval() {
   const devOtp = state?.devOtp;
 
   return (
-    <div className="auth-box">
+    <AuthShell>
+      <div className="auth-box">
       <h2>Registration submitted</h2>
       <p className="msg">
         Your account request is <b>pending approval</b> by your HOD or College Admin.
@@ -24,6 +26,7 @@ export default function PendingApproval() {
         </Link>
         <Link to="/login">Back to login</Link>
       </div>
-    </div>
+      </div>
+    </AuthShell>
   );
 }

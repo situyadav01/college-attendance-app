@@ -49,7 +49,7 @@ export const createSectionSchema = z
   })
   .strict();
 
-export const createSubjectCatalogSchema = z
+export const createSubjectMasterSchema = z
   .object({
     code: z.string().trim().toUpperCase().min(2).max(20),
     name: z.string().trim().min(2).max(160),
@@ -57,13 +57,13 @@ export const createSubjectCatalogSchema = z
     semester: z.coerce.number().int().min(1).max(12),
     credits: z.coerce.number().min(0).max(20).default(3),
     type: z.enum(["theory", "lab"]).default("theory"),
-    syllabusVersion: z.string().trim().min(1).max(30).default("BEU-2024"),
+    syllabusVersion: z.string().trim().min(1).max(30).default("V1"),
   })
   .strict();
 
 export const createSubjectOfferingSchema = z
   .object({
-    catalogId: objectIdSchema.optional().nullable(),
+    subjectMasterId: objectIdSchema.optional().nullable(),
     code: z.string().trim().toUpperCase().min(2).max(20),
     name: z.string().trim().min(2).max(160),
     type: z.enum(["theory", "lab"]).default("theory"),
@@ -179,6 +179,21 @@ export const reviewRequestSchema = z
   .object({
     decision: z.enum(["approved", "rejected"]),
     reviewNote: z.string().trim().max(400).optional(),
+  })
+  .strict()
+  .superRefine((v, ctx) => {
+    if (v.decision === "rejected" && (!v.reviewNote || v.reviewNote.trim().length < 3)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["reviewNote"],
+        message: "A rejection reason (at least 3 characters) is required",
+      });
+    }
+  });
+
+export const rejectUserSchema = z
+  .object({
+    reason: z.string().trim().min(3, "Rejection reason (at least 3 characters) is required").max(400),
   })
   .strict();
 

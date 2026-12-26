@@ -84,13 +84,11 @@ export async function listAuditLogs(query: {
   const ctx = getContext();
   const filter: FilterQuery<IAuditLog> = {};
 
-  // Non-super-admin roles are strictly scoped to their own college
-  if (ctx?.role !== "super_admin") {
-    if (!ctx?.collegeId) {
-      throw new Error("TENANT_CONTEXT_MISSING: collegeId required to query audit logs");
-    }
-    filter.collegeId = toObjectId(ctx.collegeId);
+  // Always scope audit log queries to the authenticated college
+  if (!ctx?.collegeId) {
+    throw new Error("TENANT_CONTEXT_MISSING: collegeId required to query audit logs");
   }
+  filter.collegeId = toObjectId(ctx.collegeId);
 
   if (query.entityType) filter.entityType = query.entityType;
   if (query.entityId) filter.entityId = query.entityId;

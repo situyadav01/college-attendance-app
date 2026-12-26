@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
+import AuthShell from "../components/AuthShell";
 import api from "../api/axios";
 import { errMsg } from "../utils/constants";
 
@@ -37,7 +38,8 @@ export default function VerifyOtp() {
   };
 
   return (
-    <div className="auth-box">
+    <AuthShell>
+      <div className="auth-box">
       <h2>Verify Email OTP</h2>
       <p className="muted">Enter the 6-digit code sent to your registered email.</p>
       <form onSubmit={verify}>
@@ -47,7 +49,8 @@ export default function VerifyOtp() {
         <button type="submit" disabled={busy}>{busy ? "Verifying..." : "Verify OTP"}</button>
         <button type="button" className="btn-outline" onClick={resend}>Resend OTP</button>
       </form>
-      <p><Link to="/login">Back to login</Link></p>
-    </div>
+      <p className="muted" style={{ marginBottom: 0 }}><Link to="/login">Back to login</Link></p>
+      </div>
+    </AuthShell>
   );
 }

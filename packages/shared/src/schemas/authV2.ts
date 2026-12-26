@@ -1,13 +1,6 @@
 import { z } from "zod";
 import { emailSchema, passwordSchema } from "./auth";
 
-export const acceptInviteSchema = z
-  .object({
-    token: z.string().min(16).max(256),
-    password: passwordSchema,
-  })
-  .strict();
-
 export const otpVerifySchema = z
   .object({
     email: emailSchema,

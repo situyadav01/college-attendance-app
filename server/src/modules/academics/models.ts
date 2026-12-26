@@ -78,8 +78,8 @@ const sectionSchema = new mongoose.Schema(
 sectionSchema.plugin(tenantPlugin);
 sectionSchema.index({ collegeId: 1, batchId: 1, semesterNumber: 1, name: 1 }, { unique: true });
 
-/* ---------- SubjectCatalog (platform-global BEU syllabus, read-only for colleges) ---------- */
-const subjectCatalogSchema = new mongoose.Schema(
+/* ---------- SubjectMaster (college-owned subject master list) ---------- */
+const subjectMasterSchema = new mongoose.Schema(
   {
     code: { type: String, required: true, uppercase: true, trim: true },
     name: { type: String, required: true, trim: true },
@@ -87,20 +87,21 @@ const subjectCatalogSchema = new mongoose.Schema(
     semester: { type: Number, required: true, min: 1, max: 12 },
     credits: { type: Number, default: 3 },
     type: { type: String, enum: ["theory", "lab"], default: "theory" },
-    syllabusVersion: { type: String, default: "BEU-2024" },
+    syllabusVersion: { type: String, default: "V1" },
     deletedAt: { type: Date, default: null },
   },
   { timestamps: true }
 );
-subjectCatalogSchema.index(
-  { code: 1, branchCode: 1, semester: 1, syllabusVersion: 1 },
+subjectMasterSchema.plugin(tenantPlugin);
+subjectMasterSchema.index(
+  { collegeId: 1, code: 1, branchCode: 1, semester: 1, syllabusVersion: 1 },
   { unique: true }
 );
 
 /* ---------- SubjectOffering (tenant-scoped course instance) ---------- */
 const subjectOfferingSchema = new mongoose.Schema(
   {
-    catalogId: { type: mongoose.Schema.Types.ObjectId, ref: "SubjectCatalog", default: null },
+    subjectMasterId: { type: mongoose.Schema.Types.ObjectId, ref: "SubjectMaster", default: null },
     code: { type: String, required: true, uppercase: true, trim: true },
     name: { type: String, required: true, trim: true },
     type: { type: String, enum: ["theory", "lab"], default: "theory" },
@@ -144,8 +145,8 @@ export const AcademicSessionModel =
 export const BatchModel = mongoose.models.Batch || mongoose.model("Batch", batchSchema);
 export const SemesterModel = mongoose.models.Semester || mongoose.model("Semester", semesterSchema);
 export const SectionModel = mongoose.models.Section || mongoose.model("Section", sectionSchema);
-export const SubjectCatalogModel =
-  mongoose.models.SubjectCatalog || mongoose.model("SubjectCatalog", subjectCatalogSchema);
+export const SubjectMasterModel =
+  mongoose.models.SubjectMaster || mongoose.model("SubjectMaster", subjectMasterSchema);
 export const SubjectOfferingModel =
   mongoose.models.SubjectOffering || mongoose.model("SubjectOffering", subjectOfferingSchema);
 export const EnrollmentModel =

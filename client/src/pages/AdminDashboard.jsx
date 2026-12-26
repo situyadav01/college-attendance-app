@@ -7,14 +7,34 @@ import SubjectsTab from "../components/admin/SubjectsTab";
 import TimetableTab from "../components/admin/TimetableTab";
 import ReportsTab from "../components/admin/ReportsTab";
 import SettingsTab from "../components/admin/SettingsTab";
+import { ApprovalsInbox } from "../components/approvals/ApprovalsInbox";
 
-const TABS = ["Home", "Students", "Teachers", "Subjects", "Timetable", "Reports", "Settings"];
+const TABS = ["Home", "Approvals", "Students", "Teachers", "Subjects", "Timetable", "Reports", "Settings"];
 
 export default function AdminDashboard() {
   const [tab, setTab] = useState("Home");
+  const [approvalsBadge, setApprovalsBadge] = useState(0);
+
+  useEffect(() => {
+    api
+      .get("/attendance/approvals/counts")
+      .then((r) => {
+        const c = r.data.data || {};
+        setApprovalsBadge((c.pendingUsers || 0) + (c.pendingCorrections || 0) + (c.pendingExtraClasses || 0));
+      })
+      .catch(() => {});
+  }, []);
+
   return (
-    <Layout title="Admin / HOD Panel" tabs={TABS} tab={tab} setTab={setTab}>
+    <Layout
+      title="Admin / HOD Panel"
+      tabs={TABS}
+      tab={tab}
+      setTab={setTab}
+      tabBadges={{ Approvals: approvalsBadge }}
+    >
       {tab === "Home" && <Home go={setTab} />}
+      {tab === "Approvals" && <ApprovalsInbox onCountsChange={setApprovalsBadge} />}
       {tab === "Students" && <StudentsTab />}
       {tab === "Teachers" && <TeachersTab />}
       {tab === "Subjects" && <SubjectsTab />}

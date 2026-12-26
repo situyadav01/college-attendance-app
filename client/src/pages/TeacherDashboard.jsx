@@ -3,16 +3,22 @@ import Layout from "../components/Layout";
 import TimetableGrid from "../components/TimetableGrid";
 import api from "../api/axios";
 import { PERIODS, MIN_ATTENDANCE, errMsg, today } from "../utils/constants";
+import { CorrectionRequestsPanel } from "../components/teacher/CorrectionRequestsPanel";
 
-const TABS = ["Today", "Mark Attendance", "Semester Report", "My Timetable"];
+const TABS = ["Today", "Mark Attendance", "Correction Requests", "Semester Report", "My Timetable"];
 
 export default function TeacherDashboard() {
   const [tab, setTab] = useState(TABS[0]);
   const [subjects, setSubjects] = useState([]);
   const [prefill, setPrefill] = useState(null);
+  const [corrBadge, setCorrBadge] = useState(0);
 
   useEffect(() => {
     api.get("/teacher/subjects").then((r) => setSubjects(r.data)).catch(() => setSubjects([]));
+    api
+      .get("/attendance/approvals/counts")
+      .then((r) => setCorrBadge(r.data.data?.pendingCorrections || 0))
+      .catch(() => {});
   }, []);
 
   const goMark = (p) => {
@@ -21,9 +27,16 @@ export default function TeacherDashboard() {
   };
 
   return (
-    <Layout title="Teacher Panel" tabs={TABS} tab={tab} setTab={setTab}>
+    <Layout
+      title="Teacher Panel"
+      tabs={TABS}
+      tab={tab}
+      setTab={setTab}
+      tabBadges={{ "Correction Requests": corrBadge }}
+    >
       {tab === "Today" && <Today onMark={goMark} onTab={setTab} subjects={subjects} />}
       {tab === "Mark Attendance" && <MarkAttendance subjects={subjects} prefill={prefill} />}
+      {tab === "Correction Requests" && <CorrectionRequestsPanel onCountChange={setCorrBadge} />}
       {tab === "Semester Report" && <Report subjects={subjects} />}
       {tab === "My Timetable" && <MyTimetable subjects={subjects} />}
     </Layout>

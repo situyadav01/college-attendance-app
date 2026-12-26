@@ -32,7 +32,7 @@ const AUTH_SKIP_REFRESH = [
   "/auth/v2/resend-otp",
   "/auth/v2/forgot-password",
   "/auth/v2/reset-password",
-  "/auth/v2/accept-invite",
+  "/setup",
 ];
 
 api.interceptors.request.use((config) => {

@@ -1,9 +1,9 @@
 {
-  "name": "BEU College Attendance",
-  "short_name": "BEU Attendance",
+  "name": "College Attendance Portal",
+  "short_name": "Attendance",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f8fafc",
-  "theme_color": "#1d4ed8",
-  "description": "Multi-tenant attendance management system for BEU-affiliated engineering colleges"
+  "background_color": "#f4f6fb",
+  "theme_color": "#3730a3",
+  "description": "Attendance management system for engineering colleges"
 }
