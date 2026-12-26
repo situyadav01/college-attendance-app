@@ -1,0 +1,35 @@
+{
+  "name": "beu-attendance-system",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "packages/shared",
+    "server",
+    "client"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "dev:server": "npm run dev --workspace=@attendance/server",
+    "dev:client": "npm run dev --workspace=@attendance/client",
+    "build": "npm run build --workspace=@attendance/shared && npm run build --workspace=@attendance/server && npm run build --workspace=@attendance/client",
+    "build:shared": "npm run build --workspace=@attendance/shared",
+    "typecheck": "npm run typecheck --workspace=@attendance/shared && npm run typecheck --workspace=@attendance/server && npm run typecheck --workspace=@attendance/client",
+    "lint": "eslint \"packages/shared/src/**/*.ts\" \"server/src/**/*.ts\" \"server/**/*.js\" \"client/src/**/*.{js,jsx,ts,tsx}\" --ignore-pattern \"**/dist/**\" --ignore-pattern \"**/node_modules/**\"",
+    "format": "prettier --write \"packages/shared/src/**/*.ts\" \"server/src/**/*.ts\" \"client/src/**/*.{js,jsx,ts,tsx,css}\"",
+    "test": "npm run build --workspace=@attendance/shared && npm run test --workspace=@attendance/server && npm run test --workspace=@attendance/shared",
+    "test:e2e": "playwright test",
+    "audit:prod": "npm audit --omit=dev --audit-level=high"
+  },
+  "devDependencies": {
+    "@babel/types": "^7.29.20",
+    "@eslint/js": "^9.20.0",
+    "@playwright/test": "^1.66.1",
+    "eslint": "^9.20.0",
+    "eslint-plugin-react-hooks": "^5.1.0",
+    "globals": "^15.14.0",
+    "prettier": "^3.4.2",
+    "typescript-eslint": "^8.23.0"
+  }
+}
