@@ -3,13 +3,14 @@ import jwt from "jsonwebtoken";
 import { z } from "zod";
 import {
   changePasswordSchema,
+  checkStrongPassword,
   claimAccountSchema,
+  claimVerifySchema,
   emailSchema,
   forgotPasswordSchema,
   loginSchema,
   normalizeRole,
   otpVerifySchema,
-  passwordSchema,
   registerPendingUserSchema,
   resendOtpSchema,
   resetPasswordSchema,
@@ -45,14 +46,36 @@ const REFRESH_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_FAILED_LOGINS = 5;
 const LOCK_DURATION_MS = 15 * 60 * 1000;
 const OTP_RESEND_COOLDOWN_MS = 60 * 1000;
+const OTP_TTL_MS = 10 * 60 * 1000; // 10 minutes exact
+const MAX_OTP_ATTEMPTS = 5;
+
+function maskEmail(email: string): string {
+  const [local, domain] = email.split("@");
+  if (!domain) return "***";
+  const prefix = local.slice(0, Math.min(2, local.length));
+  return `${prefix}***@${domain}`;
+}
+
+async function resolveActiveCollege(collegeCode?: string) {
+  if (collegeCode) {
+    return CollegeModel.findOne({ code: collegeCode.toUpperCase(), status: "active", deletedAt: null }).lean();
+  }
+  return CollegeModel.findOne({ status: "active", deletedAt: null }).lean();
+}
 
 const activateAccountSchema = z
   .object({
     email: emailSchema,
     activationCode: z.string().trim().min(6).max(20),
-    newPassword: passwordSchema,
+    newPassword: z.string().min(8, "Password must be at least 8 characters").max(128),
   })
-  .strict();
+  .strict()
+  .superRefine((v, ctx) => {
+    const err = checkStrongPassword(v.newPassword, { email: v.email });
+    if (err) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["newPassword"], message: err });
+    }
+  });
 
 function signAccessToken(
   user: {
@@ -108,11 +131,16 @@ function safeUser(u: Record<string, unknown>) {
 
 const router = Router();
 
-// v2 Login: lockout protection + pending/suspended/invited block + 15m access JWT + rotating httpOnly refresh cookie
+// v2 Login: accepts email OR roll number/ID, always returns "Wrong ID or password" on failure
 router.post("/login", validate({ body: loginSchema }), async (req, res, next) => {
   try {
-    const { email, password } = req.body;
-    const user = await User.findOne({ email: email.toLowerCase(), deletedAt: null });
+    const rawIdentifier = String(req.body.email || "").trim();
+    const { password } = req.body;
+    const isEmail = rawIdentifier.includes("@");
+    const lookup = isEmail
+      ? { email: rawIdentifier.toLowerCase(), deletedAt: null }
+      : { rollNo: rawIdentifier.toUpperCase(), deletedAt: null };
+    const user = await User.findOne(lookup);
     if (!user) {
       await recordAudit({
         collegeId: null,
@@ -122,7 +150,7 @@ router.post("/login", validate({ body: loginSchema }), async (req, res, next) =>
         entityType: "User",
         newValue: { reason: "invalid_credentials" },
       });
-      return next(unauthorized("Invalid email or password"));
+      return next(unauthorized("Wrong ID or password"));
     }
 
     if (user.lockUntil && user.lockUntil.getTime() > Date.now()) {
@@ -135,11 +163,11 @@ router.post("/login", validate({ body: loginSchema }), async (req, res, next) =>
         entityId: String(user._id),
         newValue: { reason: "account_locked" },
       });
-      return next(unauthorized("Invalid email or password"));
+      return next(unauthorized("Wrong ID or password"));
     }
 
     if (user.status === "invited" || !user.password) {
-      return next(forbidden("Account not activated yet. Use your activation code on the Claim Account page."));
+      return next(forbidden("Account not activated yet. Claim your student account or contact your HOD."));
     }
 
     const ok = await user.matchPassword(password);
@@ -162,7 +190,7 @@ router.post("/login", validate({ body: loginSchema }), async (req, res, next) =>
         entityId: String(user._id),
         newValue: { reason: locked ? "max_failed_attempts" : "wrong_password" },
       });
-      return next(unauthorized("Invalid email or password"));
+      return next(unauthorized("Wrong ID or password"));
     }
 
     const status = user.status || (user.active === false ? "suspended" : "active");
@@ -266,6 +294,16 @@ router.post("/activate", validate({ body: activateAccountSchema }), async (req, 
     if (!user || user.status === "suspended") {
       return next(badRequest("Account is not eligible for activation"));
     }
+    if (user.claimedAt) {
+      return next(badRequest("This account has already been activated."));
+    }
+
+    const pwErr = checkStrongPassword(req.body.newPassword, {
+      name: user.name,
+      rollNo: user.rollNo,
+      email: user.email,
+    });
+    if (pwErr) return next(badRequest(pwErr));
 
     tokenDoc.usedAt = new Date();
     await tokenDoc.save();
@@ -274,6 +312,7 @@ router.post("/activate", validate({ body: activateAccountSchema }), async (req, 
     user.status = "active";
     user.active = true;
     user.emailVerified = true;
+    user.claimedAt = new Date();
     user.mustChangePassword = false;
     user.failedLoginAttempts = 0;
     user.lockUntil = null;
@@ -428,50 +467,231 @@ router.post("/logout-all", authenticateV2, async (req, res, next) => {
   }
 });
 
-// Public v2 signup: students & teachers ONLY, status=pending, generic response (no account enumeration)
+/* ---------- Public Catalog Endpoints (Branch Codes & Admin Subject List — zero PII, uses apiLimiter) ---------- */
+export const authCatalogRouter = Router();
+authCatalogRouter.get("/branches", async (req, res, next) => {
+  try {
+    const code = typeof req.query.collegeCode === "string" ? req.query.collegeCode.trim().toUpperCase() : undefined;
+    const college = await resolveActiveCollege(code);
+    if (!college) return res.json({ data: [] });
+    const { DepartmentModel } = await import("../academics/models");
+    const list = await runWithContext(
+      { requestId: req.id, collegeId: String(college._id), role: "student", bypassTenantScope: false },
+      async () =>
+        await DepartmentModel.find({ collegeId: college._id, deletedAt: null })
+          .select("code name")
+          .sort({ code: 1 })
+          .lean()
+    );
+    res.json({
+      data: list.map((d) => ({
+        code: (d as { code: string }).code,
+        name: (d as { name: string }).name,
+      })),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+authCatalogRouter.get("/branch-check", async (req, res, next) => {
+  try {
+    const collegeCode = typeof req.query.collegeCode === "string" ? req.query.collegeCode.trim().toUpperCase() : undefined;
+    const branchCode = typeof req.query.code === "string" ? req.query.code.trim().toUpperCase() : "";
+    if (!branchCode) return res.json({ valid: false, message: "Enter a branch code." });
+    const college = await resolveActiveCollege(collegeCode);
+    if (!college) return res.json({ valid: false, message: "College code not found." });
+    const { DepartmentModel } = await import("../academics/models");
+    const dept = await runWithContext(
+      { requestId: req.id, collegeId: String(college._id), role: "student", bypassTenantScope: false },
+      async () =>
+        await DepartmentModel.findOne({ collegeId: college._id, code: branchCode, deletedAt: null })
+          .select("code name")
+          .lean()
+    );
+    if (!dept) {
+      return res.json({ valid: false, message: `Branch code "${branchCode}" is not in the college's branch list.` });
+    }
+    const d = dept as { code: string; name: string };
+    res.json({ valid: true, code: d.code, name: d.name });
+  } catch (err) {
+    next(err);
+  }
+});
+
+authCatalogRouter.get("/subjects", async (req, res, next) => {
+  try {
+    const collegeCode = typeof req.query.collegeCode === "string" ? req.query.collegeCode.trim().toUpperCase() : undefined;
+    const college = await resolveActiveCollege(collegeCode);
+    if (!college) return res.json({ data: [] });
+    const Subject = require("../../../models/Subject");
+    const { SubjectOfferingModel } = await import("../academics/models");
+    const [legacySubjects, offerings] = await Promise.all([
+      Subject.find({}).select("_id code name branch semester").sort({ branch: 1, semester: 1, code: 1 }).lean(),
+      runWithContext(
+        { requestId: req.id, collegeId: String(college._id), role: "teacher", bypassTenantScope: false },
+        async () =>
+          await SubjectOfferingModel.find({ deletedAt: null })
+            .select("_id code name semesterNumber")
+            .sort({ semesterNumber: 1, code: 1 })
+            .lean()
+      ),
+    ]);
+    const seen = new Set<string>();
+    const combined: Array<{ id: string; code: string; name: string; branch?: string; semester?: number }> = [];
+    for (const s of legacySubjects as Array<{ _id: unknown; code: string; name: string; branch?: string; semester?: number }>) {
+      const k = `${s.code}|${s.branch || ""}|${s.semester || ""}`.toUpperCase();
+      if (seen.has(k)) continue;
+      seen.add(k);
+      combined.push({ id: String(s._id), code: s.code, name: s.name, branch: s.branch, semester: s.semester });
+    }
+    for (const o of offerings as Array<{ _id: unknown; code: string; name: string; semesterNumber?: number }>) {
+      const k = `${o.code}||${o.semesterNumber || ""}`.toUpperCase();
+      if (seen.has(k)) continue;
+      seen.add(k);
+      combined.push({ id: String(o._id), code: o.code, name: o.name, semester: o.semesterNumber });
+    }
+    res.json({ data: combined });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Public v2 signup: students & teachers ONLY, status=pending, strict branch/subject checks, no dup teacher
 router.post("/register", validate({ body: registerPendingUserSchema }), async (req, res, next) => {
   try {
-    const { collegeCode, email, name, password, role, rollNo, batch, semester, departmentCode } = req.body;
+    const { collegeCode, email, name, password, role, rollNo, batch, semester, departmentCode, subjectIds } = req.body;
     const college = await CollegeModel.findOne({ code: collegeCode.toUpperCase(), status: "active", deletedAt: null });
-    if (!college) return next(badRequest("Invalid college code"));
-
-    const exists = await User.findOne({ email: email.toLowerCase() });
-    if (exists) {
-      return res.status(200).json({
-        message: "If eligible, your registration request has been submitted. Check your email for verification steps.",
+    if (!college) {
+      return res.status(400).json({
+        code: "VALIDATION_ERROR",
+        message: "Invalid college code.",
+        details: [{ field: "collegeCode", message: "College code not found. Check the code with your college." }],
       });
     }
 
+    const { DepartmentModel, SubjectOfferingModel } = await import("../academics/models");
+    const Subject = require("../../../models/Subject");
+
     let departmentId = null;
-    if (departmentCode) {
-      const { DepartmentModel } = await import("../academics/models");
+    let resolvedBranch: string | undefined = undefined;
+
+    if (role === "student") {
+      const branchCode = String(departmentCode || "").trim().toUpperCase();
       const dept = await runWithContext(
         { requestId: req.id, collegeId: String(college._id), role: "student", bypassTenantScope: false },
-        () =>
-          DepartmentModel.findOne({
-            collegeId: college._id,
-            code: String(departmentCode).toUpperCase(),
-            deletedAt: null,
-          }).lean()
+        async () =>
+          await DepartmentModel.findOne({ collegeId: college._id, code: branchCode, deletedAt: null }).lean()
       );
-      if (dept) departmentId = (dept as { _id: unknown })._id;
+      if (!dept) {
+        return res.status(400).json({
+          code: "VALIDATION_ERROR",
+          message: `Branch code "${branchCode}" was not found.`,
+          details: [{ field: "departmentCode", message: `Unknown branch code "${branchCode}". Enter a valid branch code.` }],
+        });
+      }
+      departmentId = (dept as { _id: unknown })._id;
+      resolvedBranch = (dept as { code: string }).code;
+
+      const rollExists = await User.findOne({ rollNo: String(rollNo).toUpperCase(), deletedAt: null }).lean();
+      if (rollExists) {
+        return res.status(409).json({
+          code: "CONFLICT",
+          message: "This roll number is already registered. Use Claim account if pre-registered by your college.",
+          details: [{ field: "rollNo", message: "Roll number already exists. Try Claim account instead." }],
+        });
+      }
     }
 
-    const user = await User.create({
-      collegeId: college._id,
-      departmentId,
-      name,
-      email: email.toLowerCase(),
-      password,
-      role,
-      status: "pending",
-      active: false,
-      emailVerified: false,
-      rollNo,
-      batch,
-      semester,
-      department: departmentCode,
-    });
+    let validatedSubjectIds: string[] = [];
+    if (role === "teacher") {
+      const requested = Array.isArray(subjectIds) ? subjectIds : [];
+      const [legSubs, offSubs] = await Promise.all([
+        Subject.find({ _id: { $in: requested } }).select("_id branch").lean().catch(() => []),
+        runWithContext(
+          { requestId: req.id, collegeId: String(college._id), role: "teacher", bypassTenantScope: false },
+          async () =>
+            await SubjectOfferingModel.find({ _id: { $in: requested }, deletedAt: null })
+              .select("_id departmentId")
+              .lean()
+              .catch(() => [])
+        ),
+      ]);
+      const validIds = new Set<string>([
+        ...(legSubs as Array<{ _id: unknown }>).map((s) => String(s._id)),
+        ...(offSubs as Array<{ _id: unknown }>).map((s) => String(s._id)),
+      ]);
+      validatedSubjectIds = requested.filter((id: string) => validIds.has(String(id)));
+      if (validatedSubjectIds.length === 0) {
+        return res.status(400).json({
+          code: "VALIDATION_ERROR",
+          message: "Please select at least one valid subject from the college list.",
+          details: [{ field: "subjectIds", message: "Select at least one valid subject from the list." }],
+        });
+      }
+      // Derive departmentId from the first matching subject/offering when available
+      const firstOff = (offSubs as Array<{ departmentId?: unknown }>)[0];
+      const firstLeg = (legSubs as Array<{ branch?: string }>)[0];
+      if (firstOff?.departmentId) {
+        departmentId = firstOff.departmentId;
+      } else if (firstLeg?.branch) {
+        const d = await runWithContext(
+          { requestId: req.id, collegeId: String(college._id), role: "teacher", bypassTenantScope: false },
+          async () =>
+            await DepartmentModel.findOne({
+              collegeId: college._id,
+              code: firstLeg.branch!.toUpperCase(),
+              deletedAt: null,
+            })
+              .select("_id code")
+              .lean()
+        );
+        if (d) {
+          departmentId = (d as { _id: unknown })._id;
+          resolvedBranch = (d as { code: string }).code;
+        }
+      }
+    }
+
+    const exists = await User.findOne({ email: email.toLowerCase(), deletedAt: null });
+    let user;
+    if (exists) {
+      // Teacher link: if HOD already added this teacher (status invited / pending), link without duplicating
+      if (role === "teacher" && exists.role === "teacher" && (exists.status === "invited" || exists.status === "pending")) {
+        exists.name = name;
+        exists.password = password;
+        exists.requestedSubjectIds = validatedSubjectIds;
+        if (!exists.departmentId && departmentId) exists.departmentId = departmentId;
+        if (!exists.department && resolvedBranch) exists.department = resolvedBranch;
+        exists.status = "pending";
+        exists.active = false;
+        exists.emailVerified = false;
+        await exists.save();
+        user = exists;
+      } else {
+        return res.status(200).json({
+          message: "If eligible, your registration request has been submitted. Check your email for verification steps.",
+        });
+      }
+    } else {
+      user = await User.create({
+        collegeId: college._id,
+        departmentId,
+        name,
+        email: email.toLowerCase(),
+        password,
+        role,
+        status: "pending",
+        active: false,
+        emailVerified: false,
+        rollNo: role === "student" ? rollNo : undefined,
+        batch: role === "student" ? batch : undefined,
+        semester: role === "student" ? semester : undefined,
+        branch: role === "student" ? resolvedBranch : undefined,
+        department: role === "teacher" ? resolvedBranch : undefined,
+        requestedSubjectIds: role === "teacher" ? validatedSubjectIds : [],
+      });
+    }
 
     const otp = generateOtp();
     await AuthTokenModel.updateMany(
@@ -484,7 +704,8 @@ router.post("/register", validate({ body: registerPendingUserSchema }), async (r
       email: user.email,
       type: "otp_verify",
       tokenHash: hashToken(otp),
-      expiresAt: new Date(Date.now() + 15 * 60 * 1000),
+      maxAttempts: MAX_OTP_ATTEMPTS,
+      expiresAt: new Date(Date.now() + OTP_TTL_MS),
     });
 
     logger.info({ userId: String(user._id), type: "otp_verify" }, "Registration OTP generated");
@@ -495,7 +716,7 @@ router.post("/register", validate({ body: registerPendingUserSchema }), async (r
         name: user.name,
         collegeName: college.name,
         codeOrToken: otp,
-        expiresLabel: "15 minutes",
+        expiresLabel: "10 minutes",
       }),
       collegeId: String(college._id),
       recipientId: String(user._id),
@@ -509,10 +730,11 @@ router.post("/register", validate({ body: registerPendingUserSchema }), async (r
       action: "auth.register_pending",
       entityType: "User",
       entityId: String(user._id),
+      newValue: { linkedExisting: Boolean(exists) },
     });
 
     res.status(201).json({
-      message: "Registration submitted. Verify your email OTP and wait for HOD/Admin approval.",
+      message: "Registration submitted. Verify your email OTP (valid 10 min) and wait for HOD/Admin approval.",
       ...(process.env.NODE_ENV !== "production" ? { devOtp: otp } : {}),
     });
   } catch (err) {
@@ -520,43 +742,232 @@ router.post("/register", validate({ body: registerPendingUserSchema }), async (r
   }
 });
 
-// Pre-registered user account claim (sends OTP if unverified)
+// Pre-registered STUDENT account claim (teachers cannot claim; OTP strictly sent to admin-saved email)
 router.post("/claim", validate({ body: claimAccountSchema }), async (req, res, next) => {
   try {
-    const email = req.body.email.toLowerCase();
-    const user = await User.findOne({ email, deletedAt: null });
-    if (user && !user.emailVerified) {
+    const { rollNo, branchCode, collegeCode, contactEmail } = req.body;
+    const rawEmail = req.body.email ? String(req.body.email).toLowerCase() : undefined;
+
+    let user = null;
+    if (rollNo) {
+      const college = await resolveActiveCollege(collegeCode);
+      if (!college) {
+        return res.status(400).json({
+          code: "VALIDATION_ERROR",
+          message: "Invalid college code.",
+          details: [{ field: "collegeCode", message: "College code not found." }],
+        });
+      }
+      let resolvedDept: { _id: unknown; code: string; name: string } | null = null;
+      if (branchCode) {
+        const { DepartmentModel } = await import("../academics/models");
+        const dept = await runWithContext(
+          { requestId: req.id, collegeId: String(college._id), role: "student", bypassTenantScope: false },
+          async () =>
+            await DepartmentModel.findOne({
+              collegeId: college._id,
+              code: branchCode.toUpperCase(),
+              deletedAt: null,
+            }).lean()
+        );
+        if (!dept) {
+          return res.status(400).json({
+            code: "VALIDATION_ERROR",
+            message: `Branch code "${branchCode.toUpperCase()}" was not found.`,
+            details: [{ field: "branchCode", message: `Unknown branch code "${branchCode.toUpperCase()}".` }],
+          });
+        }
+        resolvedDept = dept as { _id: unknown; code: string; name: string };
+      }
+      user = await User.findOne({ collegeId: college._id, rollNo: rollNo.toUpperCase(), deletedAt: null });
+      if (!user) {
+        return res.status(404).json({
+          code: "NOT_FOUND",
+          message: "No student record found with that roll number. Please use Request account instead.",
+          details: [{ field: "rollNo", message: "Roll number not found in college records." }],
+        });
+      }
+      // Prevent claiming another branch's student record
+      if (resolvedDept) {
+        const deptIdMatches = user.departmentId && String(user.departmentId) === String(resolvedDept._id);
+        const branchStr = String(user.branch || "").trim().toUpperCase();
+        const branchMatches =
+          branchStr === resolvedDept.code.toUpperCase() || branchStr === resolvedDept.name.trim().toUpperCase();
+        if (!deptIdMatches && branchStr && !branchMatches) {
+          return res.status(403).json({
+            code: "FORBIDDEN",
+            message: "Branch code does not match this student record.",
+            details: [{ field: "branchCode", message: "Branch code does not match this roll number." }],
+          });
+        }
+        if (user.departmentId && !deptIdMatches) {
+          return res.status(403).json({
+            code: "FORBIDDEN",
+            message: "Branch code does not match this student record.",
+            details: [{ field: "branchCode", message: "Branch code does not match this roll number." }],
+          });
+        }
+      }
+    } else if (rawEmail) {
+      user = await User.findOne({ email: rawEmail, deletedAt: null });
+    }
+
+    if (user && user.role && user.role !== "student") {
+      return next(forbidden("Claim account is for students only. Teachers should use Request account."));
+    }
+
+    if (user && (user.claimedAt || (user.status === "active" && user.emailVerified))) {
+      return res.status(409).json({
+        code: "CONFLICT",
+        message: "This student record has already been claimed. Please sign in or use Forgot password.",
+      });
+    }
+
+    // Security: if admin saved NO email for this student, NEVER send OTP to a user-typed email -> send for HOD approval
+    if (user && (!user.email || !/^\S+@\S+\.\S+$/.test(String(user.email)))) {
+      user.claimPendingReview = true;
+      user.status = "pending";
+      user.active = false;
+      if (contactEmail) user.pendingClaimEmail = contactEmail;
+      await user.save();
+      // Notify same-department HOD(s) so claim appears in their inbox immediately
+      try {
+        const { NotificationModel } = await import("../notifications/notification.model");
+        const hodFilter: Record<string, unknown> = { collegeId: user.collegeId, role: "hod", status: "active", active: true, deletedAt: null };
+        if (user.departmentId) hodFilter.departmentId = user.departmentId;
+        const hods = await User.find(hodFilter).select("_id").lean();
+        for (const h of hods as Array<{ _id: unknown }>) {
+          await NotificationModel.create({
+            collegeId: user.collegeId || null,
+            recipientId: h._id,
+            channel: "in_app",
+            type: "approval",
+            title: "Student account claim waiting",
+            body: `${user.name} (${user.rollNo || "student"}) requested to claim their account (no saved email).`,
+            deliveryStatus: "sent",
+          });
+        }
+      } catch {
+        // non-fatal notification failure
+      }
+      await recordAudit({
+        collegeId: user.collegeId ? String(user.collegeId) : null,
+        actorId: String(user._id),
+        actorRole: "student",
+        action: "auth.claim_pending_hod",
+        entityType: "User",
+        entityId: String(user._id),
+      });
+      return res.json({
+        requiresApproval: true,
+        message: `No email is saved for this student record. Your claim request has been sent to your ${user.branch || "department"} HOD for approval.`,
+      });
+    }
+
+    if (user) {
+      const targetEmail = String(user.email).toLowerCase(); // STRICTLY admin-saved email!
       await AuthTokenModel.updateMany(
-        { email, type: "otp_verify", usedAt: null },
+        { email: targetEmail, type: "otp_verify", usedAt: null },
         { $set: { usedAt: new Date() } }
       );
       const otp = generateOtp();
       await AuthTokenModel.create({
         userId: user._id,
         collegeId: user.collegeId || null,
-        email: user.email,
+        email: targetEmail,
         type: "otp_verify",
         tokenHash: hashToken(otp),
-        expiresAt: new Date(Date.now() + 15 * 60 * 1000),
+        maxAttempts: MAX_OTP_ATTEMPTS,
+        expiresAt: new Date(Date.now() + OTP_TTL_MS),
       });
       await queueEmail({
-        to: user.email,
-        subject: "Attendance Portal — Verification OTP",
+        to: targetEmail,
+        subject: "Attendance Portal — Student Account Claim OTP",
         html: buildResetCodeEmailHtml({
           name: user.name,
           collegeName: "Attendance Portal",
           codeOrToken: otp,
-          expiresLabel: "15 minutes",
+          expiresLabel: "10 minutes",
         }),
         collegeId: user.collegeId ? String(user.collegeId) : null,
         recipientId: String(user._id),
         type: "system",
       });
-      if (process.env.NODE_ENV !== "production") {
-        return res.json({ message: "Verification OTP sent.", devOtp: otp });
-      }
+      return res.json({
+        requiresApproval: false,
+        maskedEmail: maskEmail(targetEmail),
+        message: `Verification OTP sent to the email saved by your college (${maskEmail(targetEmail)}). Valid for 10 minutes.`,
+        ...(process.env.NODE_ENV !== "production" ? { devOtp: otp } : {}),
+      });
     }
-    res.json({ message: "If the account exists and is unverified, a verification OTP has been sent." });
+
+    res.json({ message: "If the student record exists and is unclaimed, a verification OTP has been sent." });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Complete student claim with 6-digit OTP + new strong password (single claim only!)
+router.post("/claim/verify", validate({ body: claimVerifySchema }), async (req, res, next) => {
+  try {
+    const { rollNo, collegeCode, otp, newPassword } = req.body;
+    let user = null;
+    if (rollNo) {
+      const college = await resolveActiveCollege(collegeCode);
+      if (!college) return next(badRequest("Invalid college code"));
+      user = await User.findOne({ collegeId: college._id, rollNo: rollNo.toUpperCase(), deletedAt: null });
+    } else if (req.body.email) {
+      user = await User.findOne({ email: String(req.body.email).toLowerCase(), deletedAt: null });
+    }
+    if (!user) return next(badRequest("Invalid or expired OTP"));
+    if (user.role && user.role !== "student") return next(forbidden("Claim account is for students only."));
+    if (user.claimedAt) return next(badRequest("This student record has already been claimed."));
+
+    const tokenDoc = await AuthTokenModel.findOne({
+      email: String(user.email).toLowerCase(),
+      type: "otp_verify",
+      usedAt: null,
+    }).sort({ createdAt: -1 });
+    if (!tokenDoc || tokenDoc.expiresAt.getTime() < Date.now()) {
+      return next(badRequest("OTP expired or not found. Request a new OTP."));
+    }
+    if (tokenDoc.attempts >= tokenDoc.maxAttempts) {
+      return next(forbidden("Maximum 5 OTP attempts exceeded. Request a new OTP."));
+    }
+    if (!safeEqual(tokenDoc.tokenHash, hashToken(otp))) {
+      tokenDoc.attempts += 1;
+      await tokenDoc.save();
+      const left = Math.max(0, tokenDoc.maxAttempts - tokenDoc.attempts);
+      return next(badRequest(`Invalid OTP. ${left} attempt${left === 1 ? "" : "s"} remaining.`));
+    }
+
+    const pwErr = checkStrongPassword(newPassword, { name: user.name, rollNo: user.rollNo, email: user.email });
+    if (pwErr) return next(badRequest(pwErr));
+
+    tokenDoc.usedAt = new Date();
+    await tokenDoc.save();
+
+    user.password = newPassword;
+    user.status = "active";
+    user.active = true;
+    user.emailVerified = true;
+    user.claimedAt = new Date();
+    user.mustChangePassword = false;
+    user.failedLoginAttempts = 0;
+    user.lockUntil = null;
+    await user.save();
+
+    await RefreshTokenModel.updateMany({ userId: user._id, revokedAt: null }, { $set: { revokedAt: new Date() } });
+    await recordAudit({
+      collegeId: user.collegeId ? String(user.collegeId) : null,
+      actorId: String(user._id),
+      actorRole: "student",
+      action: "auth.claim_verified",
+      entityType: "User",
+      entityId: String(user._id),
+    });
+
+    res.json({ message: "Student account claimed and activated! You can now sign in." });
   } catch (err) {
     next(err);
   }
@@ -579,16 +990,91 @@ router.post("/verify-otp", validate({ body: otpVerifySchema }), async (req, res,
     if (!safeEqual(tokenDoc.tokenHash, hashToken(req.body.otp))) {
       tokenDoc.attempts += 1;
       await tokenDoc.save();
-      return next(badRequest("Invalid OTP"));
+      const left = Math.max(0, tokenDoc.maxAttempts - tokenDoc.attempts);
+      return next(badRequest(`Invalid OTP. ${left} attempt${left === 1 ? "" : "s"} remaining.`));
     }
 
     tokenDoc.usedAt = new Date();
     await tokenDoc.save();
 
+    let branchCode: string | null = null;
+    let role: string | null = null;
     if (tokenDoc.userId) {
-      await User.findByIdAndUpdate(tokenDoc.userId, { $set: { emailVerified: true } });
+      const updatedUser = await User.findByIdAndUpdate(
+        tokenDoc.userId,
+        { $set: { emailVerified: true } },
+        { new: true }
+      )
+        .select("name email role rollNo branch department departmentId collegeId status")
+        .lean()
+        .catch(() => null);
+      if (updatedUser) {
+        const u = updatedUser as {
+          _id: unknown;
+          name?: string;
+          role?: string;
+          rollNo?: string;
+          branch?: string;
+          department?: string;
+          departmentId?: unknown;
+          collegeId?: unknown;
+          status?: string;
+        };
+        role = u.role || null;
+        branchCode = u.branch || u.department || null;
+
+        // Notify the exact same department HOD(s) so the verified request shows up immediately
+        if (u.status === "pending" && u.collegeId) {
+          try {
+            const { NotificationModel } = await import("../notifications/notification.model");
+            const hodFilter: Record<string, unknown> = {
+              collegeId: u.collegeId,
+              role: "hod",
+              status: "active",
+              active: true,
+              deletedAt: null,
+            };
+            if (u.departmentId) hodFilter.departmentId = u.departmentId;
+            let recipients = (await User.find(hodFilter).select("_id").lean()) as Array<{ _id: unknown }>;
+            if (recipients.length === 0) {
+              recipients = (await User.find({
+                collegeId: u.collegeId,
+                role: "college_admin",
+                status: "active",
+                active: true,
+                deletedAt: null,
+              })
+                .select("_id")
+                .lean()) as Array<{ _id: unknown }>;
+            }
+            for (const r of recipients) {
+              await NotificationModel.create({
+                collegeId: u.collegeId,
+                recipientId: r._id,
+                channel: "in_app",
+                type: "approval",
+                title: `New ${u.role || "user"} request verified`,
+                body: `${u.name || "A user"}${u.rollNo ? ` (${u.rollNo})` : ""} verified their email OTP and is waiting for approval.`,
+                deliveryStatus: "sent",
+              });
+            }
+          } catch {
+            // non-fatal notification failure
+          }
+        }
+      }
     }
-    res.json({ message: "Email verified successfully" });
+
+    const deptLabel = branchCode ? `${branchCode} ` : "department ";
+    res.json({
+      verified: true,
+      role,
+      branchCode,
+      message:
+        role === "student"
+          ? `Email verified! Your request has been sent to your ${deptLabel}HOD for approval. You can sign in once approved.`
+          : `Email verified! Your request has been sent to your ${deptLabel}HOD/Admin for approval. You can sign in once approved.`,
+    });
   } catch (err) {
     next(err);
   }
@@ -596,20 +1082,33 @@ router.post("/verify-otp", validate({ body: otpVerifySchema }), async (req, res,
 
 router.post("/resend-otp", validate({ body: resendOtpSchema }), async (req, res, next) => {
   try {
-    const email = req.body.email.toLowerCase();
+    const purpose = req.body.purpose === "password_reset_otp" ? "password_reset_otp" : "otp_verify";
+    let user = null;
+    if (req.body.rollNo) {
+      const college = await resolveActiveCollege(req.body.collegeCode);
+      if (college) user = await User.findOne({ collegeId: college._id, rollNo: String(req.body.rollNo).toUpperCase(), deletedAt: null });
+    } else if (req.body.email) {
+      user = await User.findOne({ email: String(req.body.email).toLowerCase(), deletedAt: null });
+    }
+
+    const email = user?.email ? String(user.email).toLowerCase() : req.body.email ? String(req.body.email).toLowerCase() : "";
+    if (!email) {
+      return res.json({ message: "If eligible, a new OTP has been sent." });
+    }
+
     const recent = await AuthTokenModel.findOne({
       email,
-      type: "otp_verify",
+      type: purpose,
       createdAt: { $gte: new Date(Date.now() - OTP_RESEND_COOLDOWN_MS) },
     }).lean();
     if (recent) {
       return next(tooManyRequests("Please wait 60 seconds before requesting another OTP."));
     }
 
-    const user = await User.findOne({ email, deletedAt: null });
-    if (user && !user.emailVerified) {
+    const eligible = user && (purpose === "password_reset_otp" ? user.status !== "suspended" : !user.emailVerified);
+    if (eligible) {
       await AuthTokenModel.updateMany(
-        { email, type: "otp_verify", usedAt: null },
+        { email, type: purpose, usedAt: null },
         { $set: { usedAt: new Date() } }
       );
       const otp = generateOtp();
@@ -617,9 +1116,10 @@ router.post("/resend-otp", validate({ body: resendOtpSchema }), async (req, res,
         userId: user._id,
         collegeId: user.collegeId || null,
         email: user.email,
-        type: "otp_verify",
+        type: purpose,
         tokenHash: hashToken(otp),
-        expiresAt: new Date(Date.now() + 15 * 60 * 1000),
+        maxAttempts: MAX_OTP_ATTEMPTS,
+        expiresAt: new Date(Date.now() + OTP_TTL_MS),
       });
       await queueEmail({
         to: user.email,
@@ -628,14 +1128,14 @@ router.post("/resend-otp", validate({ body: resendOtpSchema }), async (req, res,
           name: user.name,
           collegeName: "Attendance Portal",
           codeOrToken: otp,
-          expiresLabel: "15 minutes",
+          expiresLabel: "10 minutes",
         }),
         collegeId: user.collegeId ? String(user.collegeId) : null,
         recipientId: String(user._id),
         type: "system",
       });
       if (process.env.NODE_ENV !== "production") {
-        return res.json({ message: "OTP resent", devOtp: otp });
+        return res.json({ message: "OTP resent (valid 10 minutes).", devOtp: otp });
       }
     }
     res.json({ message: "If eligible, a new OTP has been sent." });
@@ -644,69 +1144,101 @@ router.post("/resend-otp", validate({ body: resendOtpSchema }), async (req, res,
   }
 });
 
+// Forgot password using 6-digit email OTP (valid 10 min, max 5 tries, 60s cooldown)
 router.post("/forgot-password", validate({ body: forgotPasswordSchema }), async (req, res, next) => {
   try {
     const email = req.body.email.toLowerCase();
     const recent = await AuthTokenModel.findOne({
       email,
-      type: "password_reset",
+      type: "password_reset_otp",
       createdAt: { $gte: new Date(Date.now() - OTP_RESEND_COOLDOWN_MS) },
     }).lean();
     if (recent) {
-      return res.json({ message: "If the email is registered, a password reset link has been sent." });
+      return res.json({ message: "If the email is registered, a 6-digit password reset OTP has been sent." });
     }
 
     const user = await User.findOne({ email, deletedAt: null, status: { $ne: "suspended" } });
     if (user) {
       await AuthTokenModel.updateMany(
-        { email, type: "password_reset", usedAt: null },
+        { email, type: "password_reset_otp", usedAt: null },
         { $set: { usedAt: new Date() } }
       );
-      const rawToken = generateOpaqueToken(32);
+      const otp = generateOtp();
       await AuthTokenModel.create({
         userId: user._id,
         collegeId: user.collegeId || null,
         email: user.email,
-        type: "password_reset",
-        tokenHash: hashToken(rawToken),
-        expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+        type: "password_reset_otp",
+        tokenHash: hashToken(otp),
+        maxAttempts: MAX_OTP_ATTEMPTS,
+        expiresAt: new Date(Date.now() + OTP_TTL_MS),
       });
       await queueEmail({
         to: user.email,
-        subject: "Attendance Portal — Password Reset",
+        subject: "Attendance Portal — Password Reset OTP",
         html: buildResetCodeEmailHtml({
           name: user.name,
           collegeName: "Attendance Portal",
-          codeOrToken: rawToken,
-          expiresLabel: "1 hour",
+          codeOrToken: otp,
+          expiresLabel: "10 minutes",
         }),
         collegeId: user.collegeId ? String(user.collegeId) : null,
         recipientId: String(user._id),
         type: "system",
       });
       if (process.env.NODE_ENV !== "production") {
-        return res.json({ message: "Password reset link issued.", devResetToken: rawToken });
+        return res.json({ message: "Password reset OTP sent (valid 10 minutes).", devOtp: otp });
       }
     }
-    res.json({ message: "If the email is registered, a password reset link has been sent." });
+    res.json({ message: "If the email is registered, a 6-digit password reset OTP has been sent." });
   } catch (err) {
     next(err);
   }
 });
 
+// Reset password via 6-digit email OTP (or legacy reset token)
 router.post("/reset-password", validate({ body: resetPasswordSchema }), async (req, res, next) => {
   try {
-    const doc = await AuthTokenModel.findOne({
-      tokenHash: hashToken(req.body.token),
-      type: "password_reset",
-      usedAt: null,
-    });
-    if (!doc || doc.expiresAt.getTime() < Date.now()) {
-      return next(badRequest("Invalid or expired reset token"));
+    let doc = null;
+    if (req.body.email && req.body.otp) {
+      doc = await AuthTokenModel.findOne({
+        email: String(req.body.email).toLowerCase(),
+        type: "password_reset_otp",
+        usedAt: null,
+      }).sort({ createdAt: -1 });
+      if (!doc || doc.expiresAt.getTime() < Date.now()) {
+        return next(badRequest("OTP expired or not found. Request a new OTP."));
+      }
+      if (doc.attempts >= doc.maxAttempts) {
+        return next(forbidden("Maximum 5 OTP attempts exceeded. Request a new OTP."));
+      }
+      if (!safeEqual(doc.tokenHash, hashToken(req.body.otp))) {
+        doc.attempts += 1;
+        await doc.save();
+        const left = Math.max(0, doc.maxAttempts - doc.attempts);
+        return next(badRequest(`Invalid OTP. ${left} attempt${left === 1 ? "" : "s"} remaining.`));
+      }
+    } else if (req.body.token) {
+      doc = await AuthTokenModel.findOne({
+        tokenHash: hashToken(req.body.token),
+        type: "password_reset",
+        usedAt: null,
+      });
+      if (!doc || doc.expiresAt.getTime() < Date.now()) {
+        return next(badRequest("Invalid or expired reset token"));
+      }
     }
+    if (!doc) return next(badRequest("Invalid or expired reset OTP"));
 
     const user = await User.findOne({ _id: doc.userId, deletedAt: null, status: { $ne: "suspended" } });
     if (!user) return next(badRequest("Account is not active"));
+
+    const pwErr = checkStrongPassword(req.body.newPassword, {
+      name: user.name,
+      rollNo: user.rollNo,
+      email: user.email,
+    });
+    if (pwErr) return next(badRequest(pwErr));
 
     user.password = req.body.newPassword;
     user.mustChangePassword = false;

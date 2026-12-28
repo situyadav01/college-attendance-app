@@ -1,12 +1,12 @@
 import { useState } from "react";
-import { CheckCircle2, GraduationCap, ShieldCheck, Sparkles } from "lucide-react";
+import { CheckCircle2, Clock3, FileSpreadsheet, GraduationCap, ShieldCheck } from "lucide-react";
 import { ThemeToggle } from "./ui/primitives";
 import { useCollege } from "../context/CollegeContext";
 import { AUTH_IMAGES } from "../lib/authImages";
 
 /**
  * Shared split-screen auth shell with responsive campus photography:
- * - variant="login": wide campus photo (top text cropped out), 55/45 split, headline + 3 trust points
+ * - variant="login": wide campus photo (top text cropped out), 55/45 split, headline + trust pillars
  * - variant="signup": academic building photo with "I ♥ GECWC" sign preserved clear at bottom-left
  * - variant="compact": lighter 45/55 variant for Setup, Forgot/Reset Password, OTP, Claim, Change Password
  */
@@ -15,7 +15,7 @@ export default function AuthShell({ variant = "compact", headline, subtitle, chi
   const [imgFailed, setImgFailed] = useState(false);
 
   const displayName = college?.name || "College Attendance Portal";
-  const shortCode = college?.code || "ERP";
+  const shortCode = college?.code || "CAMPUS";
   const city = college?.city || "";
   const logoUrl = college?.logoUrl || "";
 
@@ -27,17 +27,17 @@ export default function AuthShell({ variant = "compact", headline, subtitle, chi
   const resolvedHeadline =
     headline ||
     (isLogin
-      ? "Smart attendance for every class"
+      ? "Every lecture recorded. Every semester clear."
       : isSignup
-      ? "Join your college on one platform"
-      : "Secure campus attendance portal");
+      ? "Begin your connected campus journey"
+      : "Protected access to your campus portal");
 
   const resolvedSubtitle =
     subtitle ||
     (isLogin
-      ? "Track lectures, manage approvals, and keep every semester's attendance transparent."
+      ? "One trusted workspace for students, faculty, and department heads — replacing paper registers with live attendance, instant alerts, and audit-ready reports."
       : isSignup
-      ? "Create your account, verify your email, and connect with your department."
+      ? "Verified onboarding for your department — stay connected to every class, approval, and semester milestone."
       : "");
 
   return (
@@ -116,41 +116,76 @@ export default function AuthShell({ variant = "compact", headline, subtitle, chi
 
           {/* Signup headline placed strictly in the top sky area so bottom-left "I ♥ GECWC" sign stays clear */}
           {isSignup && (
-            <div className="max-w-md pt-1 sm:pt-3">
-              <h1 className="m-0 text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight text-white leading-tight drop-shadow-sm">
+            <div className="max-w-lg pt-1 sm:pt-3">
+              <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-white/15 border border-white/25 px-3 py-1 text-[11px] font-semibold tracking-wide uppercase text-sky-100 backdrop-blur-sm">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-300" aria-hidden="true" />
+                Student &amp; Faculty Onboarding
+              </span>
+              <h1 className="m-0 sm:mt-3 text-xl sm:text-2xl lg:text-[2rem] font-bold tracking-tight text-white leading-[1.16] drop-shadow-sm">
                 {resolvedHeadline}
               </h1>
               {resolvedSubtitle && (
-                <p className="hidden sm:block m-0 mt-2 text-sm text-slate-100/90 leading-relaxed drop-shadow-sm">
+                <p className="hidden sm:block m-0 mt-2 text-sm text-slate-100/92 leading-relaxed drop-shadow-sm max-w-md">
                   {resolvedSubtitle}
                 </p>
               )}
+              <div className="hidden lg:flex flex-wrap gap-2 mt-3.5">
+                {["OTP verified", "Department scoped", "HOD approval flow"].map((tag) => (
+                  <span
+                    key={tag}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-slate-950/35 border border-white/20 px-2.5 py-1 text-[11px] font-medium text-white/95 backdrop-blur-sm"
+                  >
+                    <CheckCircle2 className="h-3 w-3 text-emerald-300 shrink-0" aria-hidden="true" />
+                    {tag}
+                  </span>
+                ))}
+              </div>
             </div>
           )}
         </div>
 
-        {/* Bottom: Login headline + 3 concise trust points (never shown on signup so sign stays unobstructed) */}
+        {/* Bottom: Login headline + refined trust pillars (never shown on signup so sign stays unobstructed) */}
         {isLogin && (
-          <div className="auth-hero-copy max-w-lg mt-auto pt-4">
-            <h1 className="m-0 text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight text-white leading-tight drop-shadow-sm">
+          <div className="auth-hero-copy max-w-xl mt-auto pt-4">
+            <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-white/15 border border-white/25 px-3 py-1 text-[11px] font-semibold tracking-wide uppercase text-sky-100 backdrop-blur-sm">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-300" aria-hidden="true" />
+              Official Campus Academic Portal
+            </span>
+            <h1 className="m-0 sm:mt-3 text-xl sm:text-2xl lg:text-[2.1rem] font-bold tracking-tight text-white leading-[1.14] drop-shadow-sm">
               {resolvedHeadline}
             </h1>
-            <p className="hidden sm:block m-0 mt-2 text-sm text-slate-100/90 leading-relaxed drop-shadow-sm">
+            <p className="hidden sm:block m-0 mt-2.5 text-sm text-slate-100/92 leading-relaxed drop-shadow-sm max-w-lg">
               {resolvedSubtitle}
             </p>
-            <div className="hidden lg:flex flex-wrap gap-2.5 mt-5">
+
+            <div className="hidden lg:flex flex-wrap gap-2 mt-5">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-950/35 border border-white/20 px-3 py-1.5 text-xs font-medium text-white backdrop-blur-sm">
-                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-300 shrink-0" aria-hidden="true" />
-                Real-time attendance
+                <Clock3 className="h-3.5 w-3.5 text-emerald-300 shrink-0" aria-hidden="true" />
+                Live class marking
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-950/35 border border-white/20 px-3 py-1.5 text-xs font-medium text-white backdrop-blur-sm">
                 <ShieldCheck className="h-3.5 w-3.5 text-sky-300 shrink-0" aria-hidden="true" />
-                Secure sign-in
+                Protected &amp; 2FA ready
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-950/35 border border-white/20 px-3 py-1.5 text-xs font-medium text-white backdrop-blur-sm">
-                <Sparkles className="h-3.5 w-3.5 text-amber-200 shrink-0" aria-hidden="true" />
-                Easy to use
+                <FileSpreadsheet className="h-3.5 w-3.5 text-amber-200 shrink-0" aria-hidden="true" />
+                Audit-ready PDF &amp; Excel
               </span>
+            </div>
+
+            <div className="hidden lg:grid grid-cols-3 gap-4 mt-6 pt-5 border-t border-white/20">
+              <div>
+                <div className="text-base font-bold text-white leading-none tabular-nums">4 Roles</div>
+                <div className="mt-1 text-[11px] text-slate-200/85">Admin, HOD, Faculty, Student</div>
+              </div>
+              <div>
+                <div className="text-base font-bold text-white leading-none tabular-nums">IST Sync</div>
+                <div className="mt-1 text-[11px] text-slate-200/85">Authoritative server clock</div>
+              </div>
+              <div>
+                <div className="text-base font-bold text-white leading-none tabular-nums">100%</div>
+                <div className="mt-1 text-[11px] text-slate-200/85">Semester history preserved</div>
+              </div>
             </div>
           </div>
         )}
@@ -158,11 +193,14 @@ export default function AuthShell({ variant = "compact", headline, subtitle, chi
         {/* Compact variant subtle headline */}
         {variant === "compact" && (
           <div className="auth-hero-copy max-w-sm mt-auto pt-2 hidden sm:block">
-            <h1 className="m-0 text-xl lg:text-2xl font-bold tracking-tight text-white leading-tight drop-shadow-sm">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 border border-white/25 px-2.5 py-0.5 text-[10px] font-semibold tracking-wide uppercase text-sky-100">
+              Trusted Campus Access
+            </span>
+            <h1 className="m-0 mt-2.5 text-xl lg:text-2xl font-bold tracking-tight text-white leading-tight drop-shadow-sm">
               {resolvedHeadline}
             </h1>
-            <div className="mt-2 text-xs text-slate-200/80">
-              {shortCode} · Attendance Management Portal
+            <div className="mt-2 text-xs text-slate-200/85">
+              {shortCode} · Academic Attendance Portal
             </div>
           </div>
         )}

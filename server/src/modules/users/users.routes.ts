@@ -43,14 +43,28 @@ router.get("/", authorizePermission("users", "read"), validate({ query: userList
     if (status) filter.status = status;
     if (ctx?.role === "hod") {
       if (!ctx.departmentId) return next(forbidden("HOD account is not assigned to a department"));
-      filter.departmentId = ctx.departmentId;
+      const hodDept = await DepartmentModel.findOne({ _id: ctx.departmentId, collegeId: ctx.collegeId, deletedAt: null })
+        .select("code")
+        .lean();
+      const deptCode = (hodDept as { code?: string } | null)?.code;
+      const deptScope: Record<string, unknown>[] = [{ departmentId: ctx.departmentId }];
+      if (deptCode) {
+        deptScope.push({ departmentId: null, branch: new RegExp(`^${deptCode.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i") });
+        deptScope.push({ departmentId: null, department: new RegExp(`^${deptCode.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i") });
+      }
+      filter.$and = [{ $or: deptScope }];
     }
     if (ctx?.role === "student") filter._id = ctx.userId;
 
     if (search) {
       const safe = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       const rx = new RegExp(safe, "i");
-      filter.$or = [{ name: rx }, { email: rx }, { rollNo: rx }];
+      const searchCond = { $or: [{ name: rx }, { email: rx }, { rollNo: rx }] };
+      if (Array.isArray(filter.$and)) {
+        (filter.$and as Record<string, unknown>[]).push(searchCond);
+      } else {
+        filter.$or = searchCond.$or;
+      }
     }
 
     const [data, total] = await Promise.all([
@@ -143,13 +157,62 @@ router.post("/:id/approve", authorizePermission("users", "approve"), validate({ 
     const ctx = getContext();
     const user = await User.findOne({ _id: req.params.id, collegeId: ctx?.collegeId, deletedAt: null });
     if (!user) return next(notFound("User not found"));
-    if (ctx?.role === "hod" && (!ctx.departmentId || String(user.departmentId) !== String(ctx.departmentId))) {
-      return next(forbidden("HOD can only approve users in their own department"));
+    if (ctx?.role === "hod") {
+      if (!ctx.departmentId) return next(forbidden("HOD can only approve users in their own department"));
+      const sameDeptId = user.departmentId && String(user.departmentId) === String(ctx.departmentId);
+      let sameBranchFallback = false;
+      if (!user.departmentId && (user.branch || user.department)) {
+        const hodDept = await DepartmentModel.findOne({ _id: ctx.departmentId, collegeId: ctx.collegeId, deletedAt: null })
+          .select("code")
+          .lean();
+        const code = (hodDept as { code?: string } | null)?.code?.toUpperCase();
+        sameBranchFallback = Boolean(
+          code &&
+            (String(user.branch || "").trim().toUpperCase() === code ||
+              String(user.department || "").trim().toUpperCase() === code)
+        );
+      }
+      if (!sameDeptId && !sameBranchFallback) {
+        return next(forbidden("HOD can only approve users in their own department"));
+      }
+      if (!user.departmentId && sameBranchFallback) {
+        user.departmentId = ctx.departmentId;
+      }
     }
     const oldStatus = user.status;
     user.status = "active";
     user.active = true;
+    if (user.claimPendingReview) {
+      user.claimPendingReview = false;
+      user.claimedAt = new Date();
+      if (!user.email && user.pendingClaimEmail) {
+        user.email = user.pendingClaimEmail;
+      }
+      user.pendingClaimEmail = null;
+    }
     await user.save();
+
+    // Link requested subjects to newly approved teacher (if unassigned)
+    let linkedSubjects = 0;
+    if (user.role === "teacher" && Array.isArray(user.requestedSubjectIds) && user.requestedSubjectIds.length > 0) {
+      try {
+        const Subject = require("../../../models/Subject");
+        const { SubjectOfferingModel } = await import("../academics/models");
+        const [r1, r2] = await Promise.all([
+          Subject.updateMany(
+            { _id: { $in: user.requestedSubjectIds }, $or: [{ teacher: null }, { teacher: { $exists: false } }] },
+            { $set: { teacher: user._id } }
+          ).catch(() => ({ modifiedCount: 0 })),
+          SubjectOfferingModel.updateMany(
+            { _id: { $in: user.requestedSubjectIds }, $or: [{ teacherId: null }, { teacherId: { $exists: false } }] },
+            { $set: { teacherId: user._id } }
+          ).catch(() => ({ modifiedCount: 0 })),
+        ]);
+        linkedSubjects = Number((r1 as { modifiedCount?: number }).modifiedCount || 0) + Number((r2 as { modifiedCount?: number }).modifiedCount || 0);
+      } catch {
+        // non-fatal link attempt
+      }
+    }
 
     await NotificationModel.create({
       collegeId: ctx?.collegeId,
@@ -166,9 +229,9 @@ router.post("/:id/approve", authorizePermission("users", "approve"), validate({ 
       entityType: "User",
       entityId: String(user._id),
       oldValue: { status: oldStatus },
-      newValue: { status: "active" },
+      newValue: { status: "active", linkedSubjects },
     });
-    res.json({ data: { _id: user._id, status: user.status, active: user.active } });
+    res.json({ data: { _id: user._id, status: user.status, active: user.active, linkedSubjects } });
   } catch (err) {
     next(err);
   }
@@ -179,8 +242,24 @@ router.post("/:id/reject", authorizePermission("users", "approve"), validate({ p
     const ctx = getContext();
     const user = await User.findOne({ _id: req.params.id, collegeId: ctx?.collegeId, deletedAt: null });
     if (!user) return next(notFound("User not found"));
-    if (ctx?.role === "hod" && (!ctx.departmentId || String(user.departmentId) !== String(ctx.departmentId))) {
-      return next(forbidden("HOD can only reject users in their own department"));
+    if (ctx?.role === "hod") {
+      if (!ctx.departmentId) return next(forbidden("HOD can only reject users in their own department"));
+      const sameDeptId = user.departmentId && String(user.departmentId) === String(ctx.departmentId);
+      let sameBranchFallback = false;
+      if (!user.departmentId && (user.branch || user.department)) {
+        const hodDept = await DepartmentModel.findOne({ _id: ctx.departmentId, collegeId: ctx.collegeId, deletedAt: null })
+          .select("code")
+          .lean();
+        const code = (hodDept as { code?: string } | null)?.code?.toUpperCase();
+        sameBranchFallback = Boolean(
+          code &&
+            (String(user.branch || "").trim().toUpperCase() === code ||
+              String(user.department || "").trim().toUpperCase() === code)
+        );
+      }
+      if (!sameDeptId && !sameBranchFallback) {
+        return next(forbidden("HOD can only reject users in their own department"));
+      }
     }
     const oldStatus = user.status;
     user.status = "suspended";

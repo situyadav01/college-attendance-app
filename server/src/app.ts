@@ -14,7 +14,7 @@ import { createApiRateLimiter, createAuthRateLimiter } from "./core/middleware/r
 import { errorHandler, notFoundHandler } from "./core/middleware/errorHandler";
 import { openApiSpec } from "./docs/openapi";
 
-import authV2Routes from "./modules/auth/auth.routes";
+import authV2Routes, { authCatalogRouter } from "./modules/auth/auth.routes";
 import setupRoutes from "./modules/setup/setup.routes";
 import collegeRoutes from "./modules/colleges/college.routes";
 import auditRoutes from "./modules/audit/audit.routes";
@@ -122,6 +122,7 @@ export function createApp(env: Env): express.Express {
   // Versioned v1 API ONLY — all legacy /api/*, /auth/*, /admin/*, /teacher/*, /student/* removed
   const v1 = express.Router();
   v1.use("/setup", setupRoutes);
+  v1.use("/auth/v2/catalog", authCatalogRouter);
   v1.use("/auth/v2", authLimiter, authV2Routes);
   v1.use("/colleges", collegeRoutes);
   v1.use("/academics", academicsRoutes);

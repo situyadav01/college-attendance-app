@@ -17,7 +17,7 @@ import { badRequest, forbidden, notFound } from "../../core/errors";
 import { getContext } from "../../core/context";
 import { recordAudit } from "../audit/audit.service";
 import { CollegeModel } from "../colleges/college.model";
-import { AcademicSessionModel, SubjectOfferingModel } from "../academics/models";
+import { AcademicSessionModel, DepartmentModel, SubjectOfferingModel } from "../academics/models";
 import { TimetableSlotModel, CalendarEventModel } from "../timetable/models";
 import { AttendanceSnapshotModel } from "../lifecycle/models";
 import { NotificationModel } from "../notifications/notification.model";
@@ -120,7 +120,16 @@ router.get("/approvals/counts", authorizePermission("attendance_sessions", "read
       const leaveFilter: Record<string, unknown> = { status: "pending" };
       if (ctx.role === "hod") {
         if (!ctx.departmentId) return res.json({ data: { pendingUsers: 0, pendingCorrections: 0, pendingExtraClasses: 0, pendingLeaves: 0, total: 0 } });
-        userFilter.departmentId = ctx.departmentId;
+        const hodDept = await DepartmentModel.findOne({ _id: ctx.departmentId, collegeId: ctx.collegeId, deletedAt: null })
+          .select("code")
+          .lean();
+        const code = (hodDept as { code?: string } | null)?.code;
+        if (code) {
+          const rx = new RegExp(`^${code.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
+          userFilter.$or = [{ departmentId: ctx.departmentId }, { departmentId: null, branch: rx }, { departmentId: null, department: rx }];
+        } else {
+          userFilter.departmentId = ctx.departmentId;
+        }
         leaveFilter.departmentId = ctx.departmentId;
       }
       [pendingUsers, pendingExtraClasses, pendingLeaves] = await Promise.all([

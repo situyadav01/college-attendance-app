@@ -10,7 +10,7 @@ export const passwordSchema = z
 
 export const loginSchema = z
   .object({
-    email: emailSchema,
+    email: z.string().trim().min(2, "Email or ID is required").max(254),
     password: z.string().min(1, "Password is required").max(128),
     totpCode: z
       .string()

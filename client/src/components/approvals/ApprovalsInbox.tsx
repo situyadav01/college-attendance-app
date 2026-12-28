@@ -1,9 +1,22 @@
 import { useCallback, useEffect, useState } from "react";
+import {
+  CalendarPlus,
+  Check,
+  ClipboardCheck,
+  FileText,
+  Mail,
+  RefreshCw,
+  UserPlus,
+  X,
+} from "lucide-react";
 import api from "../../api/axios";
 import { errMsg } from "../../utils/constants";
+import { Avatar } from "../ui/Avatar";
+import { Button } from "../ui/Button";
 import { EmptyState, Skeleton, StatusBadge } from "../ui/primitives";
 import { RejectDialog } from "../ui/RejectDialog";
 import { useToast } from "../ui/Toast";
+import { cn } from "../../lib/utils";
 
 type TabKey = "users" | "corrections" | "extra" | "leaves";
 
@@ -15,7 +28,11 @@ interface PendingUser {
   rollNo?: string;
   batch?: string;
   semester?: number;
+  branch?: string;
   department?: string;
+  emailVerified?: boolean;
+  claimPendingReview?: boolean;
+  pendingClaimEmail?: string;
   departmentId?: { code?: string; name?: string };
   createdAt?: string;
 }
@@ -64,6 +81,17 @@ interface RejectTarget {
   label: string;
 }
 
+function DetailCell({ label, value, mono = false }: { label: string; value?: string | number | null; mono?: boolean }) {
+  return (
+    <div className="rounded-lg border border-border bg-surface-subtle px-3 py-2 min-w-0">
+      <div className="text-[11px] font-medium uppercase tracking-wider text-fg-muted">{label}</div>
+      <div className={cn("mt-0.5 text-sm font-semibold text-fg truncate", mono && "tabular-nums")}>
+        {value !== undefined && value !== null && String(value).trim() !== "" ? value : "—"}
+      </div>
+    </div>
+  );
+}
+
 export function ApprovalsInbox({ onCountsChange }: { onCountsChange?: (total: number) => void }) {
   const { showToast } = useToast();
   const [subTab, setSubTab] = useState<TabKey>("users");
@@ -109,6 +137,7 @@ export function ApprovalsInbox({ onCountsChange }: { onCountsChange?: (total: nu
   const pendingCorrCount = corrections.filter((c) => c.status === "pending").length;
   const pendingExtraCount = extraClasses.filter((e) => e.extraClassStatus === "pending").length;
   const pendingLeaveCount = leaves.filter((l) => l.status === "pending").length;
+  const totalPending = users.length + pendingCorrCount + pendingExtraCount + pendingLeaveCount;
 
   const approveUser = async (u: PendingUser) => {
     setBusyId(u._id);
@@ -197,193 +226,335 @@ export function ApprovalsInbox({ onCountsChange }: { onCountsChange?: (total: nu
   const badgeTone = (status: string) =>
     status === "approved" ? "success" : status === "rejected" ? "danger" : "warning";
 
+  const tabItems: Array<{ key: TabKey; label: string; count: number; Icon: typeof UserPlus }> = [
+    { key: "users", label: "Pending Users", count: users.length, Icon: UserPlus },
+    { key: "corrections", label: "Attendance Corrections", count: pendingCorrCount, Icon: ClipboardCheck },
+    { key: "extra", label: "Extra-Class Requests", count: pendingExtraCount, Icon: CalendarPlus },
+    { key: "leaves", label: "Leave Requests", count: pendingLeaveCount, Icon: FileText },
+  ];
+
   return (
-    <div>
-      <div className="chips" role="tablist" aria-label="Approvals categories">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={subTab === "users"}
-          className={subTab === "users" ? "chip active" : "chip"}
-          onClick={() => setSubTab("users")}
-        >
-          Pending Users ({users.length})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={subTab === "corrections"}
-          className={subTab === "corrections" ? "chip active" : "chip"}
-          onClick={() => setSubTab("corrections")}
-        >
-          Attendance Corrections ({pendingCorrCount})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={subTab === "extra"}
-          className={subTab === "extra" ? "chip active" : "chip"}
-          onClick={() => setSubTab("extra")}
-        >
-          Extra-Class Requests ({pendingExtraCount})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={subTab === "leaves"}
-          className={subTab === "leaves" ? "chip active" : "chip"}
-          onClick={() => setSubTab("leaves")}
-        >
-          Leave Requests ({pendingLeaveCount})
-        </button>
+    <div className="flex flex-col gap-4">
+      {/* Header strip */}
+      <div className="rounded-xl border border-border bg-surface p-4 sm:p-5 shadow-xs flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className="m-0 text-base font-bold text-fg">Approvals Inbox</h3>
+          <p className="m-0 mt-0.5 text-sm text-fg-muted">
+            {totalPending === 0
+              ? "You are all caught up — no pending actions right now."
+              : `${totalPending} pending request${totalPending === 1 ? "" : "s"} waiting for your review.`}
+          </p>
+        </div>
+        <Button type="button" variant="outline" size="sm" onClick={loadAll} disabled={loading}>
+          <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} aria-hidden="true" />
+          Refresh
+        </Button>
+      </div>
+
+      {/* Category tabs */}
+      <div
+        role="tablist"
+        aria-label="Approvals categories"
+        className="flex flex-wrap gap-2"
+      >
+        {tabItems.map(({ key, label, count, Icon }) => {
+          const active = subTab === key;
+          return (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setSubTab(key)}
+              className={cn(
+                "inline-flex items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer min-h-[38px]",
+                active
+                  ? "bg-primary text-primary-fg border-primary shadow-xs"
+                  : "bg-surface text-fg-secondary border-border-strong hover:bg-surface-hover hover:text-fg"
+              )}
+            >
+              <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>{label}</span>
+              <span
+                className={cn(
+                  "rounded-full px-1.5 py-0.5 text-[11px] font-bold tabular-nums leading-none",
+                  active
+                    ? "bg-white/20 text-white"
+                    : count > 0
+                    ? "bg-warning-soft text-warning-fg"
+                    : "bg-surface-muted text-fg-muted"
+                )}
+              >
+                {count}
+              </span>
+            </button>
+          );
+        })}
       </div>
 
       {loading && (
-        <div className="stack" style={{ marginTop: 12 }}>
-          <Skeleton height={88} />
-          <Skeleton height={88} />
+        <div className="flex flex-col gap-3">
+          <Skeleton height={132} />
+          <Skeleton height={132} />
         </div>
       )}
 
+      {/* Pending Users */}
       {!loading && subTab === "users" && (
-        <div className="stack">
+        <div className="flex flex-col gap-3">
           {!users.length && (
             <EmptyState
+              icon={<UserPlus className="h-5 w-5" />}
               title="No pending user registrations"
-              description="All student and teacher requests in your scope have been reviewed."
+              description="All student and teacher requests in your department have been reviewed."
             />
           )}
-          {users.map((u) => (
-            <div key={u._id} className="panel">
-              <div className="row" style={{ justifyContent: "space-between", marginTop: 0 }}>
-                <div>
-                  <b>{u.name}</b> <small className="muted">({u.email})</small>
+          {users.map((u) => {
+            const deptLabel = u.departmentId?.code || u.department || u.branch || "—";
+            return (
+              <div
+                key={u._id}
+                className="panel !m-0 rounded-xl border border-border bg-surface p-5 shadow-xs hover:border-border-strong transition-colors flex flex-col gap-4"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Avatar name={u.name} size="lg" />
+                    <div className="min-w-0">
+                      <h4 className="m-0 text-base font-bold text-fg truncate">{u.name}</h4>
+                      <div className="mt-0.5 flex items-center gap-1.5 text-xs text-fg-muted truncate">
+                        <Mail className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span className="truncate">{u.email || u.pendingClaimEmail || "No email saved"}</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <StatusBadge label={u.role} tone="default" />
+                    {u.claimPendingReview ? (
+                      <StatusBadge label="Claim review" tone="warning" />
+                    ) : u.emailVerified ? (
+                      <StatusBadge label="Email verified" tone="success" />
+                    ) : (
+                      <StatusBadge label="OTP pending" tone="warning" />
+                    )}
+                  </div>
                 </div>
-                <StatusBadge label={u.role} tone="warning" />
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  <DetailCell label="Department" value={deptLabel} />
+                  {u.role === "student" ? (
+                    <>
+                      <DetailCell label="Roll No" value={u.rollNo} mono />
+                      <DetailCell label="Batch" value={u.batch} mono />
+                      <DetailCell label="Semester" value={u.semester ? `Sem ${u.semester}` : "—"} mono />
+                    </>
+                  ) : (
+                    <>
+                      <DetailCell label="Type" value="Faculty" />
+                      <DetailCell label="Status" value="Pending approval" />
+                      <DetailCell
+                        label="Requested"
+                        value={u.createdAt ? new Date(u.createdAt).toLocaleDateString() : "—"}
+                        mono
+                      />
+                    </>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-border">
+                  <span className="text-xs text-fg-muted tabular-nums">
+                    Requested: {u.createdAt ? new Date(u.createdAt).toLocaleString() : "—"}
+                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      loading={busyId === u._id}
+                      disabled={busyId === u._id}
+                      onClick={() => approveUser(u)}
+                    >
+                      <Check className="h-4 w-4" aria-hidden="true" />
+                      Approve
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="danger"
+                      size="sm"
+                      disabled={busyId === u._id}
+                      onClick={() => setRejectTarget({ type: "users", id: u._id, label: u.name })}
+                    >
+                      <X className="h-4 w-4" aria-hidden="true" />
+                      Reject
+                    </Button>
+                  </div>
+                </div>
               </div>
-              <p className="muted" style={{ margin: "4px 0" }}>
-                Dept: <b>{u.departmentId?.code || u.department || "-"}</b>
-                {u.rollNo ? ` | Roll: ${u.rollNo}` : ""}
-                {u.batch ? ` | Batch: ${u.batch}` : ""}
-                {u.semester ? ` | Sem ${u.semester}` : ""}
-              </p>
-              <p className="muted" style={{ margin: "4px 0" }}>
-                Requested: {u.createdAt ? new Date(u.createdAt).toLocaleString() : "-"}
-              </p>
-              <div className="row">
-                <button disabled={busyId === u._id} onClick={() => approveUser(u)}>
-                  Approve
-                </button>
-                <button
-                  type="button"
-                  className="btn-danger"
-                  disabled={busyId === u._id}
-                  onClick={() => setRejectTarget({ type: "users", id: u._id, label: u.name })}
-                >
-                  Reject
-                </button>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
+      {/* Attendance Corrections */}
       {!loading && subTab === "corrections" && (
-        <div className="stack">
+        <div className="flex flex-col gap-3">
           {!corrections.length && (
             <EmptyState
+              icon={<ClipboardCheck className="h-5 w-5" />}
               title="No attendance correction requests"
               description="When students or teachers request attendance edits, they will appear here."
             />
           )}
           {corrections.map((c) => (
-            <div key={c._id} className="panel">
-              <div className="row" style={{ justifyContent: "space-between", marginTop: 0 }}>
-                <div>
-                  <b>{c.requestedBy?.name || "Student"}</b>{" "}
-                  <small className="muted">({c.requestedBy?.email || c.studentId?.email || "-"})</small>
+            <div
+              key={c._id}
+              className="panel !m-0 rounded-xl border border-border bg-surface p-5 shadow-xs hover:border-border-strong transition-colors flex flex-col gap-4"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <Avatar name={c.requestedBy?.name || "Student"} size="md" />
+                  <div className="min-w-0">
+                    <h4 className="m-0 text-sm font-bold text-fg truncate">
+                      {c.requestedBy?.name || "Student"}
+                    </h4>
+                    <p className="m-0 text-xs text-fg-muted truncate">
+                      {c.requestedBy?.rollNo ? `${c.requestedBy.rollNo} · ` : ""}
+                      {c.requestedBy?.email || c.studentId?.email || "—"}
+                    </p>
+                  </div>
                 </div>
                 <StatusBadge label={c.status} tone={badgeTone(c.status)} />
               </div>
-              <p style={{ margin: "4px 0" }}>
-                <b>{c.offeringId?.code || "Subject"}</b> — {c.offeringId?.name || ""} |{" "}
-                {c.sessionId?.date || "-"} Period {c.sessionId?.period ?? "-"}
-                {c.proposedStatus ? ` → mark as "${c.proposedStatus}"` : ""}
-              </p>
-              <p className="muted" style={{ margin: "4px 0" }}>
-                <b>Reason:</b> {c.reason}
-              </p>
-              <p className="muted" style={{ margin: "4px 0" }}>
-                Submitted: {c.createdAt ? new Date(c.createdAt).toLocaleString() : "-"}
-              </p>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <DetailCell label="Subject" value={c.offeringId?.code || "—"} />
+                <DetailCell label="Date" value={c.sessionId?.date || "—"} mono />
+                <DetailCell label="Period" value={c.sessionId?.period !== undefined ? `P${c.sessionId.period}` : "—"} mono />
+                <DetailCell label="Proposed" value={c.proposedStatus ? c.proposedStatus.toUpperCase() : "—"} />
+              </div>
+
+              <div className="rounded-lg border border-border bg-surface-subtle border-l-4 border-l-primary px-3.5 py-2.5 text-sm text-fg-secondary">
+                <span className="text-xs font-semibold uppercase tracking-wider text-fg-muted block mb-0.5">
+                  Reason
+                </span>
+                {c.reason}
+              </div>
+
               {c.reviewNote && (
-                <p className="msg" style={{ margin: "6px 0" }}>
-                  Reviewer note: {c.reviewNote}
-                </p>
-              )}
-              {c.status === "pending" && (
-                <div className="row">
-                  <button disabled={busyId === c._id} onClick={() => approveCorrection(c)}>
-                    Approve
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-danger"
-                    disabled={busyId === c._id}
-                    onClick={() =>
-                      setRejectTarget({
-                        type: "corrections",
-                        id: c._id,
-                        label: `${c.offeringId?.code || "class"} correction`,
-                      })
-                    }
-                  >
-                    Reject
-                  </button>
+                <div className="rounded-lg border border-info-border bg-info-soft px-3.5 py-2 text-xs text-info-fg">
+                  <b>Reviewer note:</b> {c.reviewNote}
                 </div>
               )}
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-border">
+                <span className="text-xs text-fg-muted tabular-nums">
+                  Submitted: {c.createdAt ? new Date(c.createdAt).toLocaleString() : "—"}
+                </span>
+                {c.status === "pending" && (
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      loading={busyId === c._id}
+                      disabled={busyId === c._id}
+                      onClick={() => approveCorrection(c)}
+                    >
+                      <Check className="h-4 w-4" aria-hidden="true" />
+                      Approve
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="danger"
+                      size="sm"
+                      disabled={busyId === c._id}
+                      onClick={() =>
+                        setRejectTarget({
+                          type: "corrections",
+                          id: c._id,
+                          label: `${c.offeringId?.code || "class"} correction`,
+                        })
+                      }
+                    >
+                      <X className="h-4 w-4" aria-hidden="true" />
+                      Reject
+                    </Button>
+                  </div>
+                )}
+              </div>
             </div>
           ))}
         </div>
       )}
 
+      {/* Extra-Class Requests */}
       {!loading && subTab === "extra" && (
-        <div className="stack">
+        <div className="flex flex-col gap-3">
           {!extraClasses.length && (
             <EmptyState
+              icon={<CalendarPlus className="h-5 w-5" />}
               title="No extra-class requests"
               description="Extra classes submitted by teachers awaiting approval appear here."
             />
           )}
           {extraClasses.map((e) => (
-            <div key={e._id} className="panel">
-              <div className="row" style={{ justifyContent: "space-between", marginTop: 0 }}>
-                <div>
-                  <b>{e.teacherId?.name || "Teacher"}</b>{" "}
-                  <small className="muted">({e.teacherId?.email || "-"})</small>
+            <div
+              key={e._id}
+              className="panel !m-0 rounded-xl border border-border bg-surface p-5 shadow-xs hover:border-border-strong transition-colors flex flex-col gap-4"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <Avatar name={e.teacherId?.name || "Teacher"} size="md" />
+                  <div className="min-w-0">
+                    <h4 className="m-0 text-sm font-bold text-fg truncate">
+                      {e.teacherId?.name || "Teacher"}
+                    </h4>
+                    <p className="m-0 text-xs text-fg-muted truncate">{e.teacherId?.email || "—"}</p>
+                  </div>
                 </div>
                 <StatusBadge label={e.extraClassStatus} tone={badgeTone(e.extraClassStatus)} />
               </div>
-              <p style={{ margin: "4px 0" }}>
-                <b>{e.offeringId?.code || "Subject"}</b> — {e.offeringId?.name || ""} | {e.date} Period {e.period}
-              </p>
-              <p className="muted" style={{ margin: "4px 0" }}>
-                Topic/Reason: <b>{e.topic || "Extra class"}</b>
-                {e.counts ? ` | Present: ${e.counts.present ?? 0}/${e.counts.total ?? 0}` : ""}
-              </p>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <DetailCell label="Subject" value={e.offeringId?.code || "—"} />
+                <DetailCell label="Date" value={e.date} mono />
+                <DetailCell label="Period" value={`P${e.period}`} mono />
+                <DetailCell
+                  label="Present"
+                  value={e.counts ? `${e.counts.present ?? 0}/${e.counts.total ?? 0}` : "—"}
+                  mono
+                />
+              </div>
+
+              <div className="rounded-lg border border-border bg-surface-subtle border-l-4 border-l-primary px-3.5 py-2.5 text-sm text-fg-secondary">
+                <span className="text-xs font-semibold uppercase tracking-wider text-fg-muted block mb-0.5">
+                  Topic / Reason
+                </span>
+                {e.topic || "Extra class"}
+              </div>
+
               {e.extraClassReviewNote && (
-                <p className="msg" style={{ margin: "6px 0" }}>
-                  Reviewer note: {e.extraClassReviewNote}
-                </p>
+                <div className="rounded-lg border border-info-border bg-info-soft px-3.5 py-2 text-xs text-info-fg">
+                  <b>Reviewer note:</b> {e.extraClassReviewNote}
+                </div>
               )}
+
               {e.extraClassStatus === "pending" && (
-                <div className="row">
-                  <button disabled={busyId === e._id} onClick={() => approveExtra(e)}>
-                    Approve
-                  </button>
-                  <button
+                <div className="flex flex-wrap justify-end gap-2 pt-3 border-t border-border">
+                  <Button
                     type="button"
-                    className="btn-danger"
+                    variant="primary"
+                    size="sm"
+                    loading={busyId === e._id}
+                    disabled={busyId === e._id}
+                    onClick={() => approveExtra(e)}
+                  >
+                    <Check className="h-4 w-4" aria-hidden="true" />
+                    Approve
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="danger"
+                    size="sm"
                     disabled={busyId === e._id}
                     onClick={() =>
                       setRejectTarget({
@@ -393,8 +564,9 @@ export function ApprovalsInbox({ onCountsChange }: { onCountsChange?: (total: nu
                       })
                     }
                   >
+                    <X className="h-4 w-4" aria-hidden="true" />
                     Reject
-                  </button>
+                  </Button>
                 </div>
               )}
             </div>
@@ -402,43 +574,76 @@ export function ApprovalsInbox({ onCountsChange }: { onCountsChange?: (total: nu
         </div>
       )}
 
+      {/* Leave Requests */}
       {!loading && subTab === "leaves" && (
-        <div className="stack">
+        <div className="flex flex-col gap-3">
           {!leaves.length && (
             <EmptyState
+              icon={<FileText className="h-5 w-5" />}
               title="No leave requests"
               description="Student medical, personal, and official leave requests will appear here."
             />
           )}
           {leaves.map((l) => (
-            <div key={l._id} className="panel">
-              <div className="row" style={{ justifyContent: "space-between", marginTop: 0 }}>
-                <div>
-                  <b>{l.studentId?.name || "Student"}</b>{" "}
-                  <small className="muted">({l.studentId?.rollNo || l.studentId?.email || "-"})</small>
+            <div
+              key={l._id}
+              className="panel !m-0 rounded-xl border border-border bg-surface p-5 shadow-xs hover:border-border-strong transition-colors flex flex-col gap-4"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <Avatar name={l.studentId?.name || "Student"} size="md" />
+                  <div className="min-w-0">
+                    <h4 className="m-0 text-sm font-bold text-fg truncate">
+                      {l.studentId?.name || "Student"}
+                    </h4>
+                    <p className="m-0 text-xs text-fg-muted truncate">
+                      {l.studentId?.rollNo ? `${l.studentId.rollNo} · ` : ""}
+                      {l.studentId?.email || "—"}
+                    </p>
+                  </div>
                 </div>
-                <StatusBadge label={l.status} tone={badgeTone(l.status)} />
+                <div className="flex items-center gap-1.5">
+                  <StatusBadge label={l.type} tone="default" />
+                  <StatusBadge label={l.status} tone={badgeTone(l.status)} />
+                </div>
               </div>
-              <p style={{ margin: "4px 0" }}>
-                <StatusBadge label={l.type} tone="default" />{" "}
-                <b>{l.fromDate}</b> to <b>{l.toDate}</b>
-              </p>
-              <p className="muted" style={{ margin: "4px 0" }}>
-                <b>Reason:</b> {l.reason}
-              </p>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                <DetailCell label="From" value={l.fromDate} mono />
+                <DetailCell label="To" value={l.toDate} mono />
+                <DetailCell label="Category" value={l.type} />
+              </div>
+
+              <div className="rounded-lg border border-border bg-surface-subtle border-l-4 border-l-primary px-3.5 py-2.5 text-sm text-fg-secondary">
+                <span className="text-xs font-semibold uppercase tracking-wider text-fg-muted block mb-0.5">
+                  Reason
+                </span>
+                {l.reason}
+              </div>
+
               {l.reviewNote && (
-                <p className="msg" style={{ margin: "6px 0" }}>
-                  Reviewer note: {l.reviewNote}
-                </p>
+                <div className="rounded-lg border border-info-border bg-info-soft px-3.5 py-2 text-xs text-info-fg">
+                  <b>Reviewer note:</b> {l.reviewNote}
+                </div>
               )}
+
               {l.status === "pending" && (
-                <div className="row">
-                  <button disabled={busyId === l._id} onClick={() => approveLeave(l)}>
-                    Approve
-                  </button>
-                  <button
+                <div className="flex flex-wrap justify-end gap-2 pt-3 border-t border-border">
+                  <Button
                     type="button"
-                    className="btn-danger"
+                    variant="primary"
+                    size="sm"
+                    loading={busyId === l._id}
+                    disabled={busyId === l._id}
+                    onClick={() => approveLeave(l)}
+                  >
+                    <Check className="h-4 w-4" aria-hidden="true" />
+                    Approve
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="danger"
+                    size="sm"
                     disabled={busyId === l._id}
                     onClick={() =>
                       setRejectTarget({
@@ -448,8 +653,9 @@ export function ApprovalsInbox({ onCountsChange }: { onCountsChange?: (total: nu
                       })
                     }
                   >
+                    <X className="h-4 w-4" aria-hidden="true" />
                     Reject
-                  </button>
+                  </Button>
                 </div>
               )}
             </div>

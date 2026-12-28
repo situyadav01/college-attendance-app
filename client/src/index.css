@@ -381,8 +381,10 @@
   z-index: 10;
 }
 
-/* Solid form card — intentionally NO glassmorphism */
+/* Solid form card — intentionally NO glassmorphism, subtle top accent stripe */
 .auth-box {
+  position: relative;
+  overflow: hidden;
   width: 100%;
   max-width: 440px;
   background: var(--surface);
@@ -391,6 +393,44 @@
   border-radius: var(--radius-xl);
   box-shadow: var(--shadow-md);
   animation: erp-rise-in var(--duration-base) var(--ease-out);
+}
+.auth-box::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: linear-gradient(90deg, var(--primary) 0%, #3b82f6 55%, #0ea5e9 100%);
+}
+
+.auth-action-tile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  transition: border-color var(--duration-fast) var(--ease-out),
+    background-color var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--ease-out),
+    box-shadow var(--duration-fast) var(--ease-out);
+}
+.auth-action-tile:hover {
+  border-color: var(--primary-border);
+  background: var(--primary-soft);
+  box-shadow: var(--shadow-xs);
+  transform: translateY(-1px);
+  text-decoration: none;
+}
+.auth-action-tile:hover .auth-action-arrow {
+  color: var(--primary);
+  transform: translateX(2px);
+}
+.auth-action-arrow {
+  transition: transform var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
 }
 
 .brand-mark {

@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
+import { Check, ClipboardCheck, X } from "lucide-react";
 import api from "../../api/axios";
 import { errMsg } from "../../utils/constants";
+import { Avatar } from "../ui/Avatar";
+import { Button } from "../ui/Button";
 import { EmptyState, Skeleton, StatusBadge } from "../ui/primitives";
 import { RejectDialog } from "../ui/RejectDialog";
 import { useToast } from "../ui/Toast";
@@ -75,9 +78,9 @@ export function CorrectionRequestsPanel({ onCountChange }: { onCountChange?: (n:
 
   if (loading) {
     return (
-      <div className="stack">
-        <Skeleton height={84} />
-        <Skeleton height={84} />
+      <div className="flex flex-col gap-3">
+        <Skeleton height={124} />
+        <Skeleton height={124} />
       </div>
     );
   }
@@ -85,6 +88,7 @@ export function CorrectionRequestsPanel({ onCountChange }: { onCountChange?: (n:
   if (!items.length) {
     return (
       <EmptyState
+        icon={<ClipboardCheck className="h-5 w-5" />}
         title="No correction requests for your classes"
         description="Student attendance correction requests for your assigned subjects will appear here."
       />
@@ -92,40 +96,88 @@ export function CorrectionRequestsPanel({ onCountChange }: { onCountChange?: (n:
   }
 
   return (
-    <div className="stack">
+    <div className="flex flex-col gap-3">
       {items.map((c) => (
-        <div key={c._id} className="panel">
-          <div className="row" style={{ justifyContent: "space-between", marginTop: 0 }}>
-            <div>
-              <b>{c.requestedBy?.name || "Student"}</b>{" "}
-              <small className="muted">({c.requestedBy?.rollNo || c.requestedBy?.email || "-"})</small>
+        <div
+          key={c._id}
+          className="panel !m-0 rounded-xl border border-border bg-surface p-5 shadow-xs flex flex-col gap-4"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <Avatar name={c.requestedBy?.name || "Student"} size="md" />
+              <div className="min-w-0">
+                <h4 className="m-0 text-sm font-bold text-fg truncate">
+                  {c.requestedBy?.name || "Student"}
+                </h4>
+                <p className="m-0 text-xs text-fg-muted truncate">
+                  {c.requestedBy?.rollNo ? `${c.requestedBy.rollNo} · ` : ""}
+                  {c.requestedBy?.email || "—"}
+                </p>
+              </div>
             </div>
             <StatusBadge
               label={c.status}
               tone={c.status === "approved" ? "success" : c.status === "rejected" ? "danger" : "warning"}
             />
           </div>
-          <p style={{ margin: "4px 0" }}>
-            <b>{c.offeringId?.code}</b> — {c.sessionId?.date} Period {c.sessionId?.period}
-            {c.proposedStatus ? ` → mark as "${c.proposedStatus}"` : ""}
-          </p>
-          <p className="muted" style={{ margin: "4px 0" }}>
-            <b>Reason:</b> {c.reason}
-          </p>
-          {c.reviewNote && <p className="msg">Note: {c.reviewNote}</p>}
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div className="rounded-lg border border-border bg-surface-subtle px-3 py-2">
+              <div className="text-[11px] font-medium uppercase tracking-wider text-fg-muted">Subject</div>
+              <div className="mt-0.5 text-sm font-semibold text-fg">{c.offeringId?.code || "—"}</div>
+            </div>
+            <div className="rounded-lg border border-border bg-surface-subtle px-3 py-2">
+              <div className="text-[11px] font-medium uppercase tracking-wider text-fg-muted">Date</div>
+              <div className="mt-0.5 text-sm font-semibold text-fg tabular-nums">{c.sessionId?.date || "—"}</div>
+            </div>
+            <div className="rounded-lg border border-border bg-surface-subtle px-3 py-2">
+              <div className="text-[11px] font-medium uppercase tracking-wider text-fg-muted">Period</div>
+              <div className="mt-0.5 text-sm font-semibold text-fg tabular-nums">
+                {c.sessionId?.period !== undefined ? `P${c.sessionId.period}` : "—"}
+              </div>
+            </div>
+            <div className="rounded-lg border border-border bg-surface-subtle px-3 py-2">
+              <div className="text-[11px] font-medium uppercase tracking-wider text-fg-muted">Proposed</div>
+              <div className="mt-0.5 text-sm font-semibold text-fg uppercase">{c.proposedStatus || "—"}</div>
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-border bg-surface-subtle border-l-4 border-l-primary px-3.5 py-2.5 text-sm text-fg-secondary">
+            <span className="text-xs font-semibold uppercase tracking-wider text-fg-muted block mb-0.5">
+              Reason
+            </span>
+            {c.reason}
+          </div>
+
+          {c.reviewNote && (
+            <div className="rounded-lg border border-info-border bg-info-soft px-3.5 py-2 text-xs text-info-fg">
+              <b>Note:</b> {c.reviewNote}
+            </div>
+          )}
+
           {c.status === "pending" && (
-            <div className="row">
-              <button disabled={busyId === c._id} onClick={() => approve(c._id)}>
-                Approve
-              </button>
-              <button
+            <div className="flex flex-wrap justify-end gap-2 pt-3 border-t border-border">
+              <Button
                 type="button"
-                className="btn-danger"
+                variant="primary"
+                size="sm"
+                loading={busyId === c._id}
+                disabled={busyId === c._id}
+                onClick={() => approve(c._id)}
+              >
+                <Check className="h-4 w-4" aria-hidden="true" />
+                Approve
+              </Button>
+              <Button
+                type="button"
+                variant="danger"
+                size="sm"
                 disabled={busyId === c._id}
                 onClick={() => setRejectId(c._id)}
               >
+                <X className="h-4 w-4" aria-hidden="true" />
                 Reject
-              </button>
+              </Button>
             </div>
           )}
         </div>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { CalendarClock, Clock, Download, ShieldAlert } from "lucide-react";
+import { CalendarClock, Clock, Download, Mail, ShieldAlert } from "lucide-react";
 import Layout from "../components/Layout";
 import TimetableGrid from "../components/TimetableGrid";
 import { StudentHistoryTab, StudentRequestsTab } from "../components/student/StudentRequestsView";
@@ -9,6 +9,7 @@ import { downloadFile } from "../utils/download";
 import { MIN_ATTENDANCE, errMsg, todayName } from "../utils/constants";
 import { Alert } from "../components/ui/Alert";
 import { AttendanceBadge, ProgressRing } from "../components/ui/Attendance";
+import { Avatar } from "../components/ui/Avatar";
 import { Button } from "../components/ui/Button";
 import { EmptyState, StatusBadge } from "../components/ui/primitives";
 
@@ -104,14 +105,47 @@ export default function StudentDashboard() {
       tab={tab}
       setTab={setTab}
     >
-      <div className="mb-4 rounded-xl border border-border bg-surface px-4 py-3 shadow-xs flex flex-wrap items-center justify-between gap-2 text-sm">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <b className="text-fg">{user.name}</b>
-          <span className="text-fg-muted tabular-nums">Roll: {user.rollNo || "-"}</span>
-          <span className="text-fg-muted">{user.branch || "-"}</span>
-          <span className="text-fg-muted">Batch {user.batch || "-"}</span>
-          <StatusBadge label={`Semester ${user.semester || "-"}`} tone={user.isReadOnly ? "warning" : "default"} />
-          {isFrozen && <StatusBadge label="Frozen snapshot" tone="neutral" />}
+      {/* Student identity card — cleanly separated fields, no squished text */}
+      <div className="mb-5 rounded-xl border border-border bg-surface p-4 sm:p-5 shadow-xs flex flex-col gap-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <Avatar name={user.name || "Student"} size="lg" />
+            <div className="min-w-0">
+              <h2 className="m-0 text-lg font-bold text-fg leading-tight truncate">{user.name}</h2>
+              <div className="mt-1 flex items-center gap-1.5 text-xs text-fg-muted truncate">
+                <Mail className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">{user.email || "—"}</span>
+              </div>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            <StatusBadge
+              label={user.isReadOnly ? "Alumni (Read-Only)" : "Active Student"}
+              tone={user.isReadOnly ? "warning" : "success"}
+            />
+            {isFrozen && <StatusBadge label="Frozen snapshot" tone="neutral" />}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <div className="rounded-lg border border-border bg-surface-subtle px-3 py-2 min-w-0">
+            <div className="text-[11px] font-medium uppercase tracking-wider text-fg-muted">Roll No</div>
+            <div className="mt-0.5 text-sm font-semibold text-fg tabular-nums truncate">{user.rollNo || "—"}</div>
+          </div>
+          <div className="rounded-lg border border-border bg-surface-subtle px-3 py-2 min-w-0">
+            <div className="text-[11px] font-medium uppercase tracking-wider text-fg-muted">Branch</div>
+            <div className="mt-0.5 text-sm font-semibold text-fg truncate">{user.branch || "—"}</div>
+          </div>
+          <div className="rounded-lg border border-border bg-surface-subtle px-3 py-2 min-w-0">
+            <div className="text-[11px] font-medium uppercase tracking-wider text-fg-muted">Batch</div>
+            <div className="mt-0.5 text-sm font-semibold text-fg tabular-nums truncate">{user.batch || "—"}</div>
+          </div>
+          <div className="rounded-lg border border-border bg-surface-subtle px-3 py-2 min-w-0">
+            <div className="text-[11px] font-medium uppercase tracking-wider text-fg-muted">Semester</div>
+            <div className="mt-0.5 text-sm font-semibold text-fg tabular-nums truncate">
+              {user.semester ? `Semester ${user.semester}` : "—"}
+            </div>
+          </div>
         </div>
       </div>
 

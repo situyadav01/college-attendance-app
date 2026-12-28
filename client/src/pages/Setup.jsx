@@ -5,11 +5,12 @@ import { setupSchema } from "@attendance/shared";
 import AuthShell from "../components/AuthShell";
 import api from "../api/axios";
 import { useCollege } from "../context/CollegeContext";
-import { errMsg } from "../utils/constants";
+import { COLLEGE_PRESETS, errMsg } from "../utils/constants";
 import { Button } from "../components/ui/Button";
-import { FormField, Input } from "../components/ui/Input";
+import { FormField, Input, Select } from "../components/ui/Input";
 import { Alert } from "../components/ui/Alert";
 import { Stepper } from "../components/ui/Stepper";
+import { PasswordStrength } from "../components/ui/PasswordStrength";
 
 const SETUP_STEPS = [
   { label: "College", description: "Identity & token" },
@@ -52,6 +53,10 @@ export default function Setup() {
 
   const submit = async (e) => {
     e.preventDefault();
+    if (step === 0) {
+      nextStep();
+      return;
+    }
     const parsed = setupSchema.safeParse(f);
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message || "Please check all required fields.");
@@ -83,7 +88,7 @@ export default function Setup() {
           <Stepper steps={SETUP_STEPS} currentStep={step} onStepClick={(i) => setStep(i)} />
         </div>
 
-        <form onSubmit={submit} className="flex flex-col gap-3.5">
+        <form onSubmit={submit} noValidate className="flex flex-col gap-3.5">
           {step === 0 && (
             <>
               <FormField
@@ -103,6 +108,37 @@ export default function Setup() {
                     value={f.setupToken}
                     onChange={set("setupToken")}
                   />
+                )}
+              </FormField>
+              <FormField
+                label="Choose from official college list (optional)"
+                hint="Auto-fills college name, code, and city — or enter manually below."
+              >
+                {({ id, describedBy }) => (
+                  <Select
+                    id={id}
+                    aria-describedby={describedBy}
+                    value={COLLEGE_PRESETS.some((p) => p.code === f.collegeCode) ? f.collegeCode : ""}
+                    onChange={(e) => {
+                      const picked = COLLEGE_PRESETS.find((p) => p.code === e.target.value);
+                      if (picked) {
+                        setF((prev) => ({
+                          ...prev,
+                          collegeName: picked.name,
+                          collegeCode: picked.code,
+                          collegeCity: picked.city,
+                        }));
+                        if (error) setError("");
+                      }
+                    }}
+                  >
+                    <option value="">Select college (or type below)</option>
+                    {COLLEGE_PRESETS.map((p) => (
+                      <option key={p.code} value={p.code}>
+                        {p.code} — {p.name}
+                      </option>
+                    ))}
+                  </Select>
                 )}
               </FormField>
               <FormField label="College full name" required>
@@ -179,18 +215,22 @@ export default function Setup() {
                   />
                 )}
               </FormField>
-              <FormField label="Admin password" required hint="Minimum 6 characters">
+              <FormField label="Admin password" required>
                 {({ id, describedBy }) => (
-                  <Input
-                    id={id}
-                    type="password"
-                    required
-                    minLength={6}
-                    aria-describedby={describedBy}
-                    placeholder="Create a strong password"
-                    value={f.adminPassword}
-                    onChange={set("adminPassword")}
-                  />
+                  <div>
+                    <Input
+                      id={id}
+                      type="password"
+                      required
+                      minLength={8}
+                      autoComplete="new-password"
+                      aria-describedby={describedBy}
+                      placeholder="Create a strong password (min 8)"
+                      value={f.adminPassword}
+                      onChange={set("adminPassword")}
+                    />
+                    <PasswordStrength password={f.adminPassword} name={f.adminName} email={f.adminEmail} />
+                  </div>
                 )}
               </FormField>
             </>
@@ -200,7 +240,7 @@ export default function Setup() {
 
           <div className="flex items-center justify-between gap-2 pt-2">
             {step === 1 ? (
-              <Button variant="outline" onClick={() => setStep(0)} disabled={busy}>
+              <Button type="button" variant="outline" onClick={() => setStep(0)} disabled={busy}>
                 <ArrowLeft className="h-4 w-4" />
                 Back
               </Button>
@@ -209,12 +249,12 @@ export default function Setup() {
             )}
 
             {step === 0 ? (
-              <Button size="lg" onClick={nextStep}>
+              <Button key="btn-next" type="button" size="lg" onClick={nextStep}>
                 Next: First Admin
                 <ArrowRight className="h-4 w-4" />
               </Button>
             ) : (
-              <Button type="submit" size="lg" loading={busy}>
+              <Button key="btn-submit" type="submit" size="lg" loading={busy}>
                 {busy ? "Setting up..." : "Complete Setup"}
               </Button>
             )}

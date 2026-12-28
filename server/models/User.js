@@ -36,6 +36,10 @@ const userSchema = new mongoose.Schema(
     enrollmentStartDate: { type: String, default: null },
     exitDate: { type: String, default: null },
     repeatFlag: { type: Boolean, default: false },
+    claimedAt: { type: Date, default: null },
+    requestedSubjectIds: { type: [String], default: [] },
+    claimPendingReview: { type: Boolean, default: false },
+    pendingClaimEmail: { type: String, lowercase: true, trim: true, default: null },
 
     // legacy student fields (migrated to StudentProfile in Phase 3)
     rollNo: { type: String, trim: true },

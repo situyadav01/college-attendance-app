@@ -4,11 +4,12 @@ import api from "../../api/axios";
 import Modal from "../Modal";
 import ImportStudents from "./ImportStudents";
 import { StudentLifecycleModal } from "../lifecycle/LifecyclePanels";
-import { SEMESTERS, errMsg } from "../../utils/constants";
+import { BATCHES, SEMESTERS, errMsg } from "../../utils/constants";
 import { downloadFile } from "../../utils/download";
 import { Button } from "../ui/Button";
 import { FormField, Input, Select } from "../ui/Input";
 import { Alert } from "../ui/Alert";
+import { Avatar } from "../ui/Avatar";
 import { EmptyState, StatusBadge } from "../ui/primitives";
 
 const emptyFor = (branch) => ({
@@ -215,7 +216,10 @@ export default function StudentsTab({ deptCode = "", readOnly = false }) {
               <Input id="stu-roll" placeholder={deptCode ? `e.g. 25${deptCode}001` : "e.g. 25CSE001"} required value={form.rollNo} onChange={(e) => setForm({ ...form, rollNo: e.target.value.toUpperCase() })} />
             </FormField>
             <FormField label="Batch" htmlFor="stu-batch" required>
-              <Input id="stu-batch" placeholder="e.g. 2k25-29" required value={form.batch} onChange={(e) => setForm({ ...form, batch: e.target.value })} />
+              <Select id="stu-batch" required value={form.batch} onChange={(e) => setForm({ ...form, batch: e.target.value })}>
+                <option value="">Select batch</option>
+                {BATCHES.map((b) => <option key={b} value={b}>{b}</option>)}
+              </Select>
             </FormField>
             <FormField label="Semester" htmlFor="stu-sem" required>
               <Select id="stu-sem" value={form.semester} onChange={(e) => setForm({ ...form, semester: Number(e.target.value) })}>
@@ -312,76 +316,143 @@ export default function StudentsTab({ deptCode = "", readOnly = false }) {
             description={filter.q || filter.semester ? "Try clearing your search or semester filter." : "Add a student or upload an Excel sheet to get started."}
           />
         ) : (
-          <div className="scroll rounded-lg border border-border">
-            <table>
-              <thead>
-                <tr>
-                  {!readOnly && (
-                    <th style={{ width: 40 }}>
-                      <input
-                        type="checkbox"
-                        aria-label="Select all students"
-                        checked={allSelected}
-                        onChange={(e) => setSel(e.target.checked ? list.map((x) => x._id) : [])}
-                      />
-                    </th>
-                  )}
-                  <th>Roll No</th>
-                  <th>Name</th>
-                  <th>Email</th>
-                  <th>Batch</th>
-                  <th>Sem</th>
-                  <th>Status</th>
-                  {!readOnly && <th className="text-right">Actions</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {list.map((s) => (
-                  <tr key={s._id}>
-                    {!readOnly && (
-                      <td>
+          <>
+            {/* Mobile clean cards (zero cramped horizontal columns) */}
+            <div className="grid grid-cols-1 gap-3 md:hidden">
+              {list.map((s) => (
+                <div
+                  key={s._id}
+                  className="rounded-xl border border-border bg-surface-subtle/50 p-4 flex flex-col gap-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-3 min-w-0">
+                      {!readOnly && (
                         <input
                           type="checkbox"
                           aria-label={`Select ${s.name}`}
                           checked={sel.includes(s._id)}
                           onChange={() => toggle(s._id)}
                         />
-                      </td>
-                    )}
-                    <td className="font-medium tabular-nums text-fg">{s.rollNo || "-"}</td>
-                    <td className="font-medium text-fg">{s.name}</td>
-                    <td className="text-fg-secondary">{s.email}</td>
-                    <td className="tabular-nums">{s.batch || "-"}</td>
-                    <td className="tabular-nums">Sem {s.semester || "-"}</td>
-                    <td>
-                      <StatusBadge
-                        label={s.status || (s.active ? "active" : "suspended")}
-                        tone={s.status === "invited" || s.status === "pending" ? "warning" : s.active ? "success" : "danger"}
-                      />
-                    </td>
+                      )}
+                      <Avatar name={s.name} size="md" />
+                      <div className="min-w-0">
+                        <div className="font-semibold text-sm text-fg truncate">{s.name}</div>
+                        <div className="text-xs text-fg-muted truncate">{s.email || "—"}</div>
+                      </div>
+                    </div>
+                    <StatusBadge
+                      label={s.status || (s.active ? "active" : "suspended")}
+                      tone={s.status === "invited" || s.status === "pending" ? "warning" : s.active ? "success" : "danger"}
+                    />
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 text-xs">
+                    <div className="rounded-md border border-border bg-surface px-2.5 py-1.5 min-w-0">
+                      <div className="text-[10px] uppercase tracking-wider text-fg-muted">Roll No</div>
+                      <div className="font-semibold text-fg tabular-nums truncate">{s.rollNo || "—"}</div>
+                    </div>
+                    <div className="rounded-md border border-border bg-surface px-2.5 py-1.5 min-w-0">
+                      <div className="text-[10px] uppercase tracking-wider text-fg-muted">Batch</div>
+                      <div className="font-semibold text-fg tabular-nums truncate">{s.batch || "—"}</div>
+                    </div>
+                    <div className="rounded-md border border-border bg-surface px-2.5 py-1.5 min-w-0">
+                      <div className="text-[10px] uppercase tracking-wider text-fg-muted">Sem</div>
+                      <div className="font-semibold text-fg tabular-nums">Sem {s.semester || "—"}</div>
+                    </div>
+                  </div>
+                  {!readOnly && (
+                    <div className="flex flex-wrap justify-end gap-1.5 pt-2 border-t border-border">
+                      <Button type="button" variant="outline" size="sm" onClick={() => setLifecycleStudent(s)}>
+                        Lifecycle
+                      </Button>
+                      <Button type="button" variant="outline" size="sm" onClick={() => setEdit({ ...s })}>
+                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                        Edit
+                      </Button>
+                      <Button type="button" variant="ghost" size="sm" onClick={() => removeOne(s)} aria-label={`Deactivate ${s.name}`}>
+                        <UserMinus className="h-3.5 w-3.5 text-danger" aria-hidden="true" />
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop table: Student column stacks Avatar + Name + Email cleanly */}
+            <div className="hidden md:block scroll !m-0 rounded-lg border border-border">
+              <table>
+                <thead>
+                  <tr>
                     {!readOnly && (
-                      <td>
-                        <div className="flex justify-end gap-1.5">
-                          <Button type="button" variant="outline" size="sm" onClick={() => setLifecycleStudent(s)}>
-                            Lifecycle
-                          </Button>
-                          <Button type="button" variant="outline" size="sm" onClick={() => setEdit({ ...s })}>
-                            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                            Edit
-                          </Button>
-                          <Button type="button" variant="ghost" size="sm" onClick={() => removeOne(s)} aria-label={`Deactivate ${s.name}`}>
-                            <UserMinus className="h-3.5 w-3.5 text-danger" aria-hidden="true" />
-                          </Button>
-                          
-    </div>
-                      </td>
+                      <th style={{ width: 40 }}>
+                        <input
+                          type="checkbox"
+                          aria-label="Select all students"
+                          checked={allSelected}
+                          onChange={(e) => setSel(e.target.checked ? list.map((x) => x._id) : [])}
+                        />
+                      </th>
                     )}
+                    <th>Student</th>
+                    <th>Roll No</th>
+                    <th>Batch</th>
+                    <th>Semester</th>
+                    <th>Status</th>
+                    {!readOnly && <th className="text-right">Actions</th>}
                   </tr>
-                ))}
-              </tbody>
-            </table>
-            
-    </div>
+                </thead>
+                <tbody>
+                  {list.map((s) => (
+                    <tr key={s._id}>
+                      {!readOnly && (
+                        <td>
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${s.name}`}
+                            checked={sel.includes(s._id)}
+                            onChange={() => toggle(s._id)}
+                          />
+                        </td>
+                      )}
+                      <td>
+                        <div className="flex items-center gap-3 min-w-[200px]">
+                          <Avatar name={s.name} size="md" />
+                          <div className="min-w-0">
+                            <div className="font-semibold text-fg leading-snug">{s.name}</div>
+                            <div className="text-xs text-fg-muted truncate max-w-[240px]">{s.email || "—"}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="font-semibold tabular-nums whitespace-nowrap text-fg">{s.rollNo || "—"}</td>
+                      <td className="tabular-nums whitespace-nowrap text-fg-secondary">{s.batch || "—"}</td>
+                      <td className="tabular-nums whitespace-nowrap">Sem {s.semester || "—"}</td>
+                      <td className="whitespace-nowrap">
+                        <StatusBadge
+                          label={s.status || (s.active ? "active" : "suspended")}
+                          tone={s.status === "invited" || s.status === "pending" ? "warning" : s.active ? "success" : "danger"}
+                        />
+                      </td>
+                      {!readOnly && (
+                        <td className="whitespace-nowrap">
+                          <div className="flex justify-end gap-1.5">
+                            <Button type="button" variant="outline" size="sm" onClick={() => setLifecycleStudent(s)}>
+                              Lifecycle
+                            </Button>
+                            <Button type="button" variant="outline" size="sm" onClick={() => setEdit({ ...s })}>
+                              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                              Edit
+                            </Button>
+                            <Button type="button" variant="ghost" size="sm" onClick={() => removeOne(s)} aria-label={`Deactivate ${s.name}`}>
+                              <UserMinus className="h-3.5 w-3.5 text-danger" aria-hidden="true" />
+                            </Button>
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
         
     </div>
@@ -400,7 +471,13 @@ export default function StudentsTab({ deptCode = "", readOnly = false }) {
                 <Input id="ed-stu-roll" required value={edit.rollNo || ""} onChange={(e) => setEdit({ ...edit, rollNo: e.target.value.toUpperCase() })} />
               </FormField>
               <FormField label="Batch" htmlFor="ed-stu-batch" required>
-                <Input id="ed-stu-batch" required value={edit.batch || ""} onChange={(e) => setEdit({ ...edit, batch: e.target.value })} />
+                <Select id="ed-stu-batch" required value={edit.batch || ""} onChange={(e) => setEdit({ ...edit, batch: e.target.value })}>
+                  <option value="">Select batch</option>
+                  {edit.batch && !BATCHES.includes(edit.batch) && (
+                    <option value={edit.batch}>{edit.batch}</option>
+                  )}
+                  {BATCHES.map((b) => <option key={b} value={b}>{b}</option>)}
+                </Select>
               </FormField>
               <FormField label="Semester" htmlFor="ed-stu-sem" required>
                 <Select id="ed-stu-sem" value={edit.semester || 1} onChange={(e) => setEdit({ ...edit, semester: Number(e.target.value) })}>
