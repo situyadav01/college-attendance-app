@@ -1,0 +1,41 @@
+{
+  "description": "Documented temporary allowlist for npm audit findings awaiting dedicated major-version upgrades or upstream patches.",
+  "entries": [
+    {
+      "package": "exceljs",
+      "maxSeverity": "high",
+      "justification": "npm audit suggests downgrading exceljs 4.4.0 to 1.7.0 (unsafe). Mitigated via in-memory parsing only (zero disk zip extraction), ZIP magic-byte checks, 5 MB file limit, 2000 row limit, and 30 column limit.",
+      "expires": "2027-03-27"
+    },
+    {
+      "package": "unzipper",
+      "maxSeverity": "high",
+      "justification": "Transitive dependency of exceljs@4.4.0. Zip Slip affects extraction to disk; excel.ts only calls wb.xlsx.load(buffer) in memory.",
+      "expires": "2027-03-27"
+    },
+    {
+      "package": "uuid",
+      "maxSeverity": "moderate",
+      "justification": "Transitive dependency of exceljs@4.4.0. Buffer bounds check affects caller-supplied buf in v3/v5/v6, which this app never calls.",
+      "expires": "2027-03-27"
+    },
+    {
+      "package": "mongoose",
+      "maxSeverity": "critical",
+      "justification": "Fix requires breaking SemVer-major upgrade v8 -> v9 (tenantPlugin, Document types, pre-save hooks). Scheduled for a dedicated upgrade PR.",
+      "expires": "2027-01-27"
+    },
+    {
+      "package": "mongodb",
+      "maxSeverity": "critical",
+      "justification": "Transitive driver of mongoose@8.24.15; upgraded automatically alongside mongoose v9.",
+      "expires": "2027-01-27"
+    },
+    {
+      "package": "zod",
+      "maxSeverity": "high",
+      "justification": "Fix requires breaking SemVer-major upgrade v3 -> v4 across shared, server, and client schemas. Mitigated by 1 MB JSON body limit and max array/string caps.",
+      "expires": "2027-01-27"
+    }
+  ]
+}

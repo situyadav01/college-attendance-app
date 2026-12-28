@@ -122,8 +122,8 @@ export const PERMISSION_MATRIX: Record<Resource, Partial<Record<Action, Canonica
     manage: ["college_admin"],
   },
   reports: {
-    read: ["college_admin", "hod", "teacher", "student"],
-    export: ["college_admin", "hod", "teacher", "student"],
+    read: ["college_admin", "hod"],
+    export: ["college_admin", "hod"],
   },
   audit_logs: {
     read: ["college_admin", "hod"],

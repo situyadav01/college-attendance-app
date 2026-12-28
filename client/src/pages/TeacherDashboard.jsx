@@ -1,9 +1,26 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  BarChart3,
+  CalendarClock,
+  CheckCircle2,
+  ClipboardCheck,
+  Clock,
+  Save,
+  WifiOff,
+  XCircle,
+} from "lucide-react";
 import Layout from "../components/Layout";
 import TimetableGrid from "../components/TimetableGrid";
 import api from "../api/axios";
-import { PERIODS, MIN_ATTENDANCE, errMsg, today } from "../utils/constants";
+import { PERIODS, errMsg, today } from "../utils/constants";
+import { enqueueOfflineAttendance, flushOfflineQueue, readOfflineQueue } from "../utils/offlineQueue";
 import { CorrectionRequestsPanel } from "../components/teacher/CorrectionRequestsPanel";
+import { Button } from "../components/ui/Button";
+import { FormField, Input, Select } from "../components/ui/Input";
+import { Alert } from "../components/ui/Alert";
+import { AttendanceBadge } from "../components/ui/Attendance";
+import { EmptyState, Skeleton, StatCard, StatusBadge } from "../components/ui/primitives";
+import { cn } from "../lib/utils";
 
 const TABS = ["Today", "Mark Attendance", "Correction Requests", "Semester Report", "My Timetable"];
 
@@ -12,9 +29,41 @@ export default function TeacherDashboard() {
   const [subjects, setSubjects] = useState([]);
   const [prefill, setPrefill] = useState(null);
   const [corrBadge, setCorrBadge] = useState(0);
+  const [isOffline, setIsOffline] = useState(
+    typeof navigator !== "undefined" ? !navigator.onLine : false
+  );
+  const [pendingSync, setPendingSync] = useState(() => readOfflineQueue().length);
+  const [syncMsg, setSyncMsg] = useState("");
+
+  const syncOfflineQueue = useCallback(async () => {
+    if (typeof navigator !== "undefined" && !navigator.onLine) return;
+    const result = await flushOfflineQueue((payload) => api.post("/campus/teacher/attendance", payload));
+    setPendingSync(result.remaining.length);
+    if (result.synced > 0 || result.conflicts > 0) {
+      setSyncMsg(
+        `Synced ${result.synced} offline class${result.synced === 1 ? "" : "es"}${
+          result.conflicts ? ` (${result.conflicts} conflict(s) need review)` : ""
+        }.`
+      );
+    }
+  }, []);
 
   useEffect(() => {
-    api.get("/teacher/subjects").then((r) => setSubjects(r.data)).catch(() => setSubjects([]));
+    const onOnline = () => {
+      setIsOffline(false);
+      syncOfflineQueue();
+    };
+    const onOffline = () => setIsOffline(true);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, [syncOfflineQueue]);
+
+  useEffect(() => {
+    api.get("/campus/teacher/subjects").then((r) => setSubjects(r.data)).catch(() => setSubjects([]));
     api
       .get("/attendance/approvals/counts")
       .then((r) => setCorrBadge(r.data.data?.pendingCorrections || 0))
@@ -29,13 +78,46 @@ export default function TeacherDashboard() {
   return (
     <Layout
       title="Teacher Panel"
+      description="View today's schedule, mark attendance in 3 taps, review corrections, and track semester reports."
       tabs={TABS}
       tab={tab}
       setTab={setTab}
       tabBadges={{ "Correction Requests": corrBadge }}
     >
+      {isOffline && (
+        <Alert tone="warning" className="mb-4">
+          <span className="inline-flex items-center gap-2">
+            <WifiOff className="h-4 w-4 shrink-0" aria-hidden="true" />
+            You are offline. Saved attendance is queued locally and will sync automatically when you reconnect.
+          </span>
+        </Alert>
+      )}
+      {pendingSync > 0 && (
+        <Alert tone="warning" className="mb-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+            <span>
+              <b>Pending sync ({pendingSync}):</b> Attendance queued while offline.
+            </span>
+            <Button type="button" variant="outline" size="sm" onClick={syncOfflineQueue} disabled={isOffline}>
+              Sync now
+            </Button>
+          </div>
+        </Alert>
+      )}
+      {syncMsg && (
+        <Alert tone="success" className="mb-4" onDismiss={() => setSyncMsg("")}>
+          {syncMsg}
+        </Alert>
+      )}
       {tab === "Today" && <Today onMark={goMark} onTab={setTab} subjects={subjects} />}
-      {tab === "Mark Attendance" && <MarkAttendance subjects={subjects} prefill={prefill} />}
+      {tab === "Mark Attendance" && (
+        <MarkAttendance
+          subjects={subjects}
+          prefill={prefill}
+          isOffline={isOffline}
+          onQueued={() => setPendingSync(readOfflineQueue().length)}
+        />
+      )}
       {tab === "Correction Requests" && <CorrectionRequestsPanel onCountChange={setCorrBadge} />}
       {tab === "Semester Report" && <Report subjects={subjects} />}
       {tab === "My Timetable" && <MyTimetable subjects={subjects} />}
@@ -46,42 +128,137 @@ export default function TeacherDashboard() {
 function Today({ onMark, onTab, subjects }) {
   const [data, setData] = useState(null);
   const [msg, setMsg] = useState("");
-  const date = today();
+  const date = useMemo(() => today(), []);
 
   useEffect(() => {
-    api.get("/teacher/today", { params: { date } }).then((r) => setData(r.data)).catch((e) => setMsg(errMsg(e)));
-  }, []);
+    api
+      .get("/campus/teacher/today", { params: { date } })
+      .then((r) => setData(r.data))
+      .catch((e) => setMsg(errMsg(e)));
+  }, [date]);
+
+  const classes = data?.classes || [];
+  const markedCount = classes.filter((c) => c.marked).length;
+  const pendingCount = classes.length - markedCount;
 
   return (
-    <div>
-      <h3>Today's classes {data && <small className="muted">({data.day}, {date})</small>}</h3>
-      {msg && <p className="error">{msg}</p>}
-      {data && data.classes.length === 0 && <p className="muted">No classes in your timetable today.</p>}
-      {data && data.classes.length > 0 && (
-        <div className="scroll">
-          <table>
-            <thead><tr><th>Period</th><th>Time</th><th>Subject</th><th>Class</th><th>Attendance</th><th></th></tr></thead>
-            <tbody>
-              {data.classes.map((c) => (
-                <tr key={c._id}>
-                  <td>{c.period}</td>
-                  <td>{c.startTime ? `${c.startTime}-${c.endTime}` : "-"}</td>
-                  <td>{c.subject.name} <small className="muted">({c.subject.code})</small></td>
-                  <td>{c.branch} - Sem {c.semester}</td>
-                  <td>{c.marked ? <b className="ok">Marked</b> : <b className="low">Pending</b>}</td>
-                  <td><button onClick={() => onMark({ subjectId: c.subject._id, period: c.period, date })}>{c.marked ? "Edit" : "Mark now"}</button></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+    <div className="flex flex-col gap-5">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <StatCard label="Classes Today" value={data ? classes.length : "-"} icon={<Clock className="h-4 w-4" />} hint={data?.day || date} />
+        <StatCard label="Marked" value={data ? markedCount : "-"} icon={<CheckCircle2 className="h-4 w-4" />} hint="Completed sessions" />
+        <StatCard label="Pending" value={data ? pendingCount : "-"} icon={<ClipboardCheck className="h-4 w-4" />} hint="Need marking" />
+        <StatCard label="My Subjects" value={subjects.length} icon={<CalendarClock className="h-4 w-4" />} hint="Assigned this term" />
+      </div>
 
-      <h3>Quick actions</h3>
-      <div className="quick">
-        <button className="quick-btn" onClick={() => onTab("Mark Attendance")}><b>Mark attendance</b><span>Any subject, date or period</span></button>
-        <button className="quick-btn" onClick={() => onTab("Semester Report")}><b>Semester report</b><span>Attendance % of every student</span></button>
-        <button className="quick-btn" onClick={() => onTab("My Timetable")}><b>My timetable</b><span>{subjects.length} subject(s) assigned</span></button>
+      {msg && <Alert tone="danger">{msg}</Alert>}
+
+      <div className="rounded-xl border border-border bg-surface p-4 sm:p-5 shadow-xs flex flex-col gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="m-0 text-base font-semibold text-fg">
+            Today&apos;s classes {data && <span className="text-sm font-normal text-fg-muted">({data.day}, {date})</span>}
+          </h3>
+          <Button type="button" variant="outline" size="sm" onClick={() => onTab("Mark Attendance")}>
+            Open manual marking
+          </Button>
+        </div>
+
+        {!data && !msg && (
+          <div className="flex flex-col gap-2">
+            <Skeleton height={68} />
+            <Skeleton height={68} />
+          </div>
+        )}
+
+        {data && classes.length === 0 && (
+          <EmptyState
+            icon={<CalendarClock className="h-5 w-5" />}
+            title="No classes scheduled today"
+            description="You can still select any assigned subject under Mark Attendance."
+            action={
+              <Button type="button" size="sm" onClick={() => onTab("Mark Attendance")}>
+                Mark attendance
+              </Button>
+            }
+          />
+        )}
+
+        {data && classes.length > 0 && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {classes.map((c) => (
+              <div
+                key={c._id}
+                className="rounded-lg border border-border bg-surface-subtle p-4 flex items-center justify-between gap-3"
+              >
+                <div className="min-w-0 flex flex-col gap-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="rounded bg-primary-soft px-2 py-0.5 text-xs font-semibold text-primary tabular-nums">
+                      Period {c.period}
+                    </span>
+                    <StatusBadge label={c.marked ? "Marked" : "Pending"} tone={c.marked ? "success" : "warning"} />
+                  </div>
+                  <div className="font-semibold text-sm text-fg truncate">
+                    {c.subject.name} <span className="text-fg-muted font-normal">({c.subject.code})</span>
+                  </div>
+                  <div className="text-xs text-fg-muted">
+                    {c.branch} · Sem {c.semester}
+                    {c.startTime ? ` · ${c.startTime}–${c.endTime}` : ""}
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={c.marked ? "outline" : "primary"}
+                  className="min-h-[44px] shrink-0"
+                  onClick={() => onMark({ subjectId: c.subject._id, period: c.period, date })}
+                >
+                  {c.marked ? "Edit" : "Mark now"}
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <button
+          type="button"
+          onClick={() => onTab("Mark Attendance")}
+          className="rounded-xl border border-border bg-surface p-4 text-left shadow-xs hover:border-primary/50 hover:shadow-sm transition-all flex items-start gap-3"
+        >
+          <span className="h-9 w-9 rounded-lg bg-primary-soft text-primary inline-grid place-items-center shrink-0">
+            <ClipboardCheck className="h-4 w-4" aria-hidden="true" />
+          </span>
+          <div>
+            <b className="text-sm text-fg">Mark attendance</b>
+            <p className="m-0 mt-0.5 text-xs text-fg-muted">Any subject, date or period</p>
+          </div>
+        </button>
+        <button
+          type="button"
+          onClick={() => onTab("Semester Report")}
+          className="rounded-xl border border-border bg-surface p-4 text-left shadow-xs hover:border-primary/50 hover:shadow-sm transition-all flex items-start gap-3"
+        >
+          <span className="h-9 w-9 rounded-lg bg-primary-soft text-primary inline-grid place-items-center shrink-0">
+            <BarChart3 className="h-4 w-4" aria-hidden="true" />
+          </span>
+          <div>
+            <b className="text-sm text-fg">Semester report</b>
+            <p className="m-0 mt-0.5 text-xs text-fg-muted">Attendance % of every student</p>
+          </div>
+        </button>
+        <button
+          type="button"
+          onClick={() => onTab("My Timetable")}
+          className="rounded-xl border border-border bg-surface p-4 text-left shadow-xs hover:border-primary/50 hover:shadow-sm transition-all flex items-start gap-3"
+        >
+          <span className="h-9 w-9 rounded-lg bg-primary-soft text-primary inline-grid place-items-center shrink-0">
+            <CalendarClock className="h-4 w-4" aria-hidden="true" />
+          </span>
+          <div>
+            <b className="text-sm text-fg">My timetable</b>
+            <p className="m-0 mt-0.5 text-xs text-fg-muted">{subjects.length} subject(s) assigned</p>
+          </div>
+        </button>
       </div>
     </div>
   );
@@ -89,96 +266,268 @@ function Today({ onMark, onTab, subjects }) {
 
 function MyTimetable({ subjects }) {
   const [entries, setEntries] = useState([]);
-  useEffect(() => { api.get("/teacher/timetable").then((r) => setEntries(r.data)); }, []);
+  useEffect(() => {
+    api.get("/campus/teacher/timetable").then((r) => setEntries(r.data)).catch(() => {});
+  }, []);
   return (
-    <div>
-      <p className="muted">Your subjects: {subjects.length ? subjects.map((s) => `${s.code} (${s.branch} Sem ${s.semester})`).join(", ") : "none assigned yet"}</p>
+    <div className="rounded-xl border border-border bg-surface p-4 sm:p-5 shadow-xs flex flex-col gap-3">
+      <p className="m-0 text-sm text-fg-muted">
+        Your subjects:{" "}
+        <span className="text-fg font-medium">
+          {subjects.length ? subjects.map((s) => `${s.code} (${s.branch} Sem ${s.semester})`).join(", ") : "none assigned yet"}
+        </span>
+      </p>
       <TimetableGrid entries={entries} showClass />
     </div>
   );
 }
 
-function MarkAttendance({ subjects, prefill }) {
+function draftKey(subjectId, date, period) {
+  return `att_draft:${subjectId}:${date}:${period}`;
+}
+
+function MarkAttendance({ subjects, prefill, isOffline, onQueued }) {
   const [subjectId, setSubjectId] = useState(prefill?.subjectId || "");
   const [date, setDate] = useState(prefill?.date || today());
   const [period, setPeriod] = useState(prefill?.period || 1);
   const [students, setStudents] = useState([]);
   const [status, setStatus] = useState({});
   const [msg, setMsg] = useState("");
+  const [tone, setTone] = useState("info");
+  const [busy, setBusy] = useState(false);
+  const [restoredDraft, setRestoredDraft] = useState(false);
+
+  const persistDraft = useCallback(
+    (nextMap) => {
+      if (!subjectId) return;
+      try {
+        sessionStorage.setItem(draftKey(subjectId, date, period), JSON.stringify(nextMap));
+      } catch {
+        // ignore storage quota errors
+      }
+    },
+    [subjectId, date, period]
+  );
 
   useEffect(() => {
-    if (!subjectId) return setStudents([]);
+    if (!subjectId) {
+      setStudents([]);
+      setRestoredDraft(false);
+      return;
+    }
     (async () => {
       try {
         const [st, ex] = await Promise.all([
-          api.get(`/teacher/subjects/${subjectId}/students`),
-          api.get("/teacher/attendance", { params: { subjectId, date, period } }),
+          api.get(`/campus/teacher/subjects/${subjectId}/students`),
+          api.get("/campus/teacher/attendance", { params: { subjectId, date, period } }),
         ]);
         const map = {};
         st.data.forEach((s) => (map[s._id] = "present"));
         ex.data.forEach((a) => (map[a.student] = a.status));
+
+        // F10: Restore unsaved draft from sessionStorage if present
+        let restored = false;
+        try {
+          const saved = sessionStorage.getItem(draftKey(subjectId, date, period));
+          if (saved) {
+            const parsed = JSON.parse(saved);
+            if (parsed && typeof parsed === "object") {
+              Object.assign(map, parsed);
+              restored = true;
+            }
+          }
+        } catch {
+          // ignore
+        }
+
         setStudents(st.data);
         setStatus(map);
-        setMsg(ex.data.length ? "Attendance already marked for this period. You can edit and save again." : "");
-      } catch (e) { setMsg(errMsg(e)); }
+        setRestoredDraft(restored);
+        if (restored) {
+          setTone("warning");
+          setMsg("Restored your unsaved local draft. Review and press Save attendance.");
+        } else if (ex.data.length) {
+          setTone("info");
+          setMsg("Attendance already marked for this period. You can edit and save again.");
+        } else {
+          setMsg("");
+        }
+      } catch (e) {
+        setTone("danger");
+        setMsg(errMsg(e));
+      }
     })();
   }, [subjectId, date, period]);
 
-  const markAll = (v) => setStatus(Object.fromEntries(students.map((s) => [s._id, v])));
-  const toggle = (id) => setStatus({ ...status, [id]: status[id] === "present" ? "absent" : "present" });
+  const markAll = (v) => {
+    const next = Object.fromEntries(students.map((s) => [s._id, v]));
+    setStatus(next);
+    persistDraft(next);
+  };
+
+  const toggle = (id) => {
+    const next = { ...status, [id]: status[id] === "present" ? "absent" : "present" };
+    setStatus(next);
+    persistDraft(next);
+  };
 
   const save = async () => {
+    const records = students.map((s) => ({ studentId: s._id, status: status[s._id] }));
+    if (isOffline) {
+      enqueueOfflineAttendance({ subjectId, date, period, records });
+      onQueued?.();
+      setTone("warning");
+      setMsg("Saved to offline queue (pending sync). It will upload automatically when back online.");
+      return;
+    }
+    setBusy(true);
     try {
-      const records = students.map((s) => ({ studentId: s._id, status: status[s._id] }));
-      setMsg((await api.post("/teacher/attendance", { subjectId, date, period, records })).data.message);
-    } catch (e) { setMsg(errMsg(e)); }
+      const { data } = await api.post("/campus/teacher/attendance", { subjectId, date, period, records });
+      try {
+        sessionStorage.removeItem(draftKey(subjectId, date, period));
+      } catch {
+        // ignore
+      }
+      setRestoredDraft(false);
+      setTone("success");
+      setMsg(data.message);
+    } catch (e) {
+      // Queue safely on network drop (no HTTP response received)
+      if (!e?.response) {
+        enqueueOfflineAttendance({ subjectId, date, period, records });
+        onQueued?.();
+        setTone("warning");
+        setMsg("Network unreachable — attendance queued offline (pending sync).");
+      } else {
+        setTone("danger");
+        setMsg(errMsg(e));
+      }
+    } finally {
+      setBusy(false);
+    }
   };
 
   const presentCount = Object.values(status).filter((v) => v === "present").length;
+  const absentCount = students.length - presentCount;
 
   return (
-    <div>
-      <div className="row">
-        <select value={subjectId} onChange={(e) => setSubjectId(e.target.value)}>
-          <option value="">Select subject</option>
-          {subjects.map((s) => <option key={s._id} value={s._id}>{s.code} - {s.name} ({s.branch} Sem {s.semester})</option>)}
-        </select>
-        <input type="date" value={date} max={today()} onChange={(e) => setDate(e.target.value)} />
-        <select value={period} onChange={(e) => setPeriod(Number(e.target.value))}>{PERIODS.map((p) => <option key={p} value={p}>Period {p}</option>)}</select>
+    <div className="flex flex-col gap-4 pb-20">
+      <div className="rounded-xl border border-border bg-surface p-4 sm:p-5 shadow-xs grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <FormField label="Subject" htmlFor="mk-subj" required>
+          <Select id="mk-subj" value={subjectId} onChange={(e) => setSubjectId(e.target.value)}>
+            <option value="">Select subject</option>
+            {subjects.map((s) => (
+              <option key={s._id} value={s._id}>
+                {s.code} - {s.name} ({s.branch} Sem {s.semester})
+              </option>
+            ))}
+          </Select>
+        </FormField>
+        <FormField label="Date" htmlFor="mk-date" required>
+          <Input id="mk-date" type="date" value={date} max={today()} onChange={(e) => setDate(e.target.value)} />
+        </FormField>
+        <FormField label="Period" htmlFor="mk-per" required>
+          <Select id="mk-per" value={period} onChange={(e) => setPeriod(Number(e.target.value))}>
+            {PERIODS.map((p) => (
+              <option key={p} value={p}>
+                Period {p}
+              </option>
+            ))}
+          </Select>
+        </FormField>
       </div>
 
-      {!subjectId && <p className="muted">Select a subject to see the class list. Tip: use the "Today" tab to jump here with everything pre-filled.</p>}
+      {msg && <Alert tone={tone} onDismiss={() => setMsg("")}>{msg}</Alert>}
+
+      {!subjectId && (
+        <EmptyState
+          icon={<ClipboardCheck className="h-5 w-5" />}
+          title="Select a subject to start marking"
+          description='Tip: open the "Today" tab to jump straight into a scheduled class with everything pre-filled.'
+        />
+      )}
 
       {subjectId && (
-        <>
-          <div className="row">
-            <button className="btn-outline" onClick={() => markAll("present")}>All present</button>
-            <button className="btn-outline" onClick={() => markAll("absent")}>All absent</button>
-            <span className="muted">Present: {presentCount} / {students.length}</span>
-            {students.length > 0 && <button onClick={save}>Save attendance</button>}
+        <div className="rounded-xl border border-border bg-surface p-4 sm:p-5 shadow-xs flex flex-col gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" variant="outline" size="sm" onClick={() => markAll("present")}>
+                All present
+              </Button>
+              <Button type="button" variant="outline" size="sm" onClick={() => markAll("absent")}>
+                All absent
+              </Button>
+              {restoredDraft && <StatusBadge label="Draft restored" tone="warning" />}
+            </div>
+            <span className="text-xs text-fg-muted">
+              All students default to Present · Tap any card to toggle
+            </span>
           </div>
-          <div className="scroll">
-            <table>
-              <thead><tr><th>Roll</th><th>Name</th><th>Status (tap to change)</th></tr></thead>
-              <tbody>
-                {students.map((s) => (
-                  <tr key={s._id}>
-                    <td>{s.rollNo}</td><td>{s.name}</td>
-                    <td>
-                      <button className={status[s._id] === "present" ? "pill present" : "pill absent"} onClick={() => toggle(s._id)}>
-                        {status[s._id] === "present" ? "Present" : "Absent"}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {!students.length && <p className="muted pad">No students in this class yet.</p>}
-          </div>
-          {students.length > 0 && <button onClick={save}>Save attendance</button>}
-        </>
+
+          {students.length === 0 ? (
+            <EmptyState
+              icon={<ClipboardCheck className="h-5 w-5" />}
+              title="No students in this class yet"
+              description="Ask your HOD to enroll students for this branch and semester."
+            />
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {students.map((s) => {
+                const isPresent = status[s._id] === "present";
+                return (
+                  <button
+                    key={s._id}
+                    type="button"
+                    onClick={() => toggle(s._id)}
+                    aria-pressed={isPresent}
+                    className={cn(
+                      "min-h-[56px] w-full rounded-lg border px-3.5 py-2.5 text-left transition-colors flex items-center justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                      isPresent
+                        ? "border-att-good-border bg-att-good-soft/70 text-fg hover:bg-att-good-soft"
+                        : "border-att-risk-border bg-att-risk-soft/70 text-fg hover:bg-att-risk-soft"
+                    )}
+                  >
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold truncate">{s.name}</div>
+                      <div className="text-xs text-fg-muted tabular-nums">{s.rollNo || "-"}</div>
+                    </div>
+                    <span
+                      className={cn(
+                        "inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold shrink-0",
+                        isPresent ? "bg-att-good text-white" : "bg-att-risk text-white"
+                      )}
+                    >
+                      {isPresent ? (
+                        <>
+                          <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" /> Present
+                        </>
+                      ) : (
+                        <>
+                          <XCircle className="h-3.5 w-3.5" aria-hidden="true" /> Absent
+                        </>
+                      )}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
       )}
-      {msg && <p className="msg">{msg}</p>}
+
+      {subjectId && students.length > 0 && (
+        <div className="sticky bottom-[calc(var(--bottom-nav-h,0px)+12px)] lg:bottom-4 z-10 rounded-xl border border-border-strong bg-surface/95 backdrop-blur px-4 py-3 shadow-lg flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 text-sm tabular-nums">
+            <span className="font-semibold text-att-good">Present: {presentCount}</span>
+            <span className="font-semibold text-att-risk">Absent: {absentCount}</span>
+            <span className="text-fg-muted">Total: {students.length}</span>
+          </div>
+          <Button type="button" onClick={save} loading={busy} className="min-h-[44px]">
+            <Save className="h-4 w-4" aria-hidden="true" />
+            Save attendance
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
@@ -190,33 +539,63 @@ function Report({ subjects }) {
 
   useEffect(() => {
     if (!subjectId) return setData(null);
-    api.get(`/teacher/subjects/${subjectId}/report`).then((r) => setData(r.data)).catch((e) => setMsg(errMsg(e)));
+    api
+      .get(`/campus/teacher/subjects/${subjectId}/report`)
+      .then((r) => setData(r.data))
+      .catch((e) => setMsg(errMsg(e)));
   }, [subjectId]);
 
   return (
-    <div>
-      <select value={subjectId} onChange={(e) => setSubjectId(e.target.value)}>
-        <option value="">Select subject</option>
-        {subjects.map((s) => <option key={s._id} value={s._id}>{s.code} - {s.name} ({s.branch} Sem {s.semester})</option>)}
-      </select>
-      {msg && <p className="error">{msg}</p>}
-      {data && (
-        <>
-          <p className="muted">Classes taken so far: <b>{data.classesTaken}</b></p>
-          <div className="scroll">
+    <div className="flex flex-col gap-4">
+      <div className="rounded-xl border border-border bg-surface p-4 sm:p-5 shadow-xs">
+        <div className="max-w-md">
+          <FormField label="Select Subject" htmlFor="tr-rep-subj">
+            <Select id="tr-rep-subj" value={subjectId} onChange={(e) => setSubjectId(e.target.value)}>
+              <option value="">Choose a subject</option>
+              {subjects.map((s) => (
+                <option key={s._id} value={s._id}>
+                  {s.code} - {s.name} ({s.branch} Sem {s.semester})
+                </option>
+              ))}
+            </Select>
+          </FormField>
+        </div>
+      </div>
+
+      {msg && <Alert tone="danger">{msg}</Alert>}
+
+      {!data ? (
+        <EmptyState
+          icon={<BarChart3 className="h-5 w-5" />}
+          title="Select a subject to view attendance %"
+          description="See held classes, attended totals, and risk indicators for every enrolled student."
+        />
+      ) : (
+        <div className="rounded-xl border border-border bg-surface p-4 sm:p-5 shadow-xs flex flex-col gap-3">
+          <p className="m-0 text-sm text-fg-muted">
+            Classes taken so far: <b className="text-fg tabular-nums">{data.classesTaken}</b>
+          </p>
+          <div className="scroll rounded-lg border border-border">
             <table>
-              <thead><tr><th>Roll</th><th>Name</th><th>Held</th><th>Attended</th><th>%</th></tr></thead>
+              <thead>
+                <tr><th>Roll</th><th>Name</th><th>Held</th><th>Attended</th><th>Attendance</th></tr>
+              </thead>
               <tbody>
                 {data.students.map((s) => (
                   <tr key={s._id}>
-                    <td>{s.rollNo}</td><td>{s.name}</td><td>{s.held}</td><td>{s.attended}</td>
-                    <td className={s.held && s.percentage < MIN_ATTENDANCE ? "low" : "ok"}><b>{s.held ? `${s.percentage}%` : "-"}</b></td>
+                    <td className="tabular-nums font-medium text-fg">{s.rollNo}</td>
+                    <td className="font-medium text-fg">{s.name}</td>
+                    <td className="tabular-nums">{s.held}</td>
+                    <td className="tabular-nums">{s.attended}</td>
+                    <td className="tabular-nums">
+                      {s.held ? <AttendanceBadge percentage={s.percentage} /> : <span className="text-fg-muted">-</span>}
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        </>
+        </div>
       )}
     </div>
   );

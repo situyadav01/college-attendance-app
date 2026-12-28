@@ -20,13 +20,18 @@ const attendanceSessionSchema = new mongoose.Schema(
     startTime: { type: String, default: null },
     endTime: { type: String, default: null },
     teacherId: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+    teacherNameSnapshot: { type: String, trim: true, default: "" },
     markedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
     isExtraClass: { type: Boolean, default: false },
     extraClassStatus: { type: String, enum: ["approved", "pending", "rejected"], default: "approved" },
     extraClassReviewNote: { type: String, trim: true, default: "" },
     extraClassReviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
     extraClassReviewedAt: { type: Date, default: null },
-    status: { type: String, enum: ["submitted", "locked", "deleted"], default: "submitted" },
+    status: { type: String, enum: ["submitted", "locked", "cancelled", "deleted"], default: "submitted" },
+    cancelReason: { type: String, trim: true, default: "" },
+    flaggedHoliday: { type: Boolean, default: false },
+    flaggedHolidayTitle: { type: String, trim: true, default: "" },
+    isLateEntry: { type: Boolean, default: false },
     topic: { type: String, trim: true, default: "" },
     records: { type: [attendanceRecordSubSchema], default: [] },
     counts: {
@@ -110,6 +115,22 @@ leaveRequestSchema.plugin(tenantPlugin);
 leaveRequestSchema.index({ collegeId: 1, departmentId: 1, status: 1 });
 leaveRequestSchema.index({ collegeId: 1, studentId: 1, fromDate: -1 });
 
+/* ---------- Condonation Adjustments (HOD/Admin approved, audited) ---------- */
+const condonationAdjustmentSchema = new mongoose.Schema(
+  {
+    academicSessionId: { type: mongoose.Schema.Types.ObjectId, ref: "AcademicSession", required: true },
+    offeringId: { type: mongoose.Schema.Types.ObjectId, ref: "SubjectOffering", required: true },
+    studentId: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+    addedPresentCount: { type: Number, required: true, min: 1, max: 50 },
+    reason: { type: String, required: true, trim: true },
+    approvedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+    approvedAt: { type: Date, default: Date.now },
+  },
+  { timestamps: true }
+);
+condonationAdjustmentSchema.plugin(tenantPlugin);
+condonationAdjustmentSchema.index({ collegeId: 1, offeringId: 1, studentId: 1 });
+
 export const AttendanceSessionModel =
   mongoose.models.AttendanceSession ||
   mongoose.model("AttendanceSession", attendanceSessionSchema);
@@ -121,3 +142,6 @@ export const AttendanceCorrectionRequestModel =
   mongoose.model("AttendanceCorrectionRequest", correctionRequestSchema);
 export const LeaveRequestModel =
   mongoose.models.LeaveRequest || mongoose.model("LeaveRequest", leaveRequestSchema);
+export const CondonationAdjustmentModel =
+  mongoose.models.CondonationAdjustment ||
+  mongoose.model("CondonationAdjustment", condonationAdjustmentSchema);

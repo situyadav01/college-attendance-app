@@ -19,6 +19,13 @@ export const DEFAULT_COLLEGE_SETTINGS = {
   workingDays: DAYS,
   leaveCountsAsPresent: false,
   timezone: "Asia/Kolkata",
+  idleTimeoutMinutes: 60,
+  totpRequiredForAdmins: false,
+  recycleBinRetentionDays: 30,
+  alumniAccessDays: 180,
+  rolloverUndoWindowHours: 72,
+  alertThresholds: [80, 75],
+  pauseAttendanceOnExams: true,
 } as const;
 
 export const DEFAULT_BRANCHES = ["ECE", "CSE", "ME", "CE", "EE"] as const;

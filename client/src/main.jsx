@@ -1,6 +1,8 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
+import * as TooltipPrimitive from "@radix-ui/react-tooltip";
+import "@fontsource-variable/inter";
 import App from "./App.jsx";
 import { AuthProvider } from "./context/AuthContext.jsx";
 import { CollegeProvider } from "./context/CollegeContext.jsx";
@@ -20,13 +22,15 @@ if ("serviceWorker" in navigator && import.meta.env.PROD) {
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>
     <BrowserRouter>
-      <CollegeProvider>
-        <AuthProvider>
-          <ToastProvider>
-            <App />
-          </ToastProvider>
-        </AuthProvider>
-      </CollegeProvider>
+      <TooltipPrimitive.Provider delayDuration={250}>
+        <CollegeProvider>
+          <AuthProvider>
+            <ToastProvider>
+              <App />
+            </ToastProvider>
+          </AuthProvider>
+        </CollegeProvider>
+      </TooltipPrimitive.Provider>
     </BrowserRouter>
   </React.StrictMode>
 );

@@ -11,7 +11,7 @@ test.describe("Auth v2 role redirects & route guards (4 single-college roles)", 
   test("college_admin redirects to /college-admin, keeps token out of localStorage, and blocks unknown routes", async ({ page }) => {
     await loginAs(page, "admin.gec@demo.edu", "Password123");
     await expect(page).toHaveURL(/\/college-admin$/, { timeout: 15_000 });
-    await expect(page.getByText("Admin / HOD Panel")).toBeVisible();
+    await expect(page.getByText("Admin Dashboard")).toBeVisible();
 
     // Access token must NOT be stored in localStorage
     const storedToken = await page.evaluate(() => localStorage.getItem("token"));
@@ -24,7 +24,8 @@ test.describe("Auth v2 role redirects & route guards (4 single-college roles)", 
     await expect(page).toHaveURL(/\/college-admin$/);
 
     // Logout revokes refresh session
-    await page.getByRole("button", { name: "Logout" }).first().click();
+    await page.getByRole("button", { name: "Account menu" }).click();
+    await page.getByRole("menuitem", { name: "Logout" }).click();
     await expect(page).toHaveURL(/\/login$/);
     await page.reload();
     await expect(page).toHaveURL(/\/login$/);

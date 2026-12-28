@@ -111,10 +111,9 @@ describe("Phase 1 Foundation", () => {
       expect(res.body.code).toBe(ERROR_CODES.FORBIDDEN);
     });
 
-    it("marks legacy /api/* routes as deprecated", async () => {
+    it("confirms legacy /api/auth/me alias is removed (returns 404)", async () => {
       const res = await request(app).get("/api/auth/me");
-      expect(res.headers.deprecation).toBe("true");
-      expect(res.status).toBe(401);
+      expect(res.status).toBe(404);
     });
 
     it("returns consistent 404 payload for unknown routes", async () => {
@@ -127,7 +126,7 @@ describe("Phase 1 Foundation", () => {
     });
 
     it("rejects unknown fields on login via strict Zod validation", async () => {
-      const res = await request(app).post("/api/v1/auth/login").send({
+      const res = await request(app).post("/api/v1/auth/v2/login").send({
         email: "user@college.edu",
         password: "password123",
         isAdmin: true,
@@ -139,28 +138,22 @@ describe("Phase 1 Foundation", () => {
 
     it("rejects malformed JSON with standard error format", async () => {
       const res = await request(app)
-        .post("/api/v1/auth/login")
+        .post("/api/v1/auth/v2/login")
         .set("Content-Type", "application/json")
         .send("{bad json");
       expect(res.status).toBe(400);
       expect(res.body.code).toBe(ERROR_CODES.BAD_REQUEST);
     });
 
-    it("blocks admin signup when ADMIN_SECRET is unset (undefined === undefined regression)", async () => {
-      const prev = process.env.ADMIN_SECRET;
-      delete process.env.ADMIN_SECRET;
-      try {
-        const res = await request(app).post("/api/v1/auth/signup").send({
-          name: "Attacker",
-          email: "attacker@example.com",
-          password: "password123",
-          role: "admin",
-        });
-        expect(res.status).toBe(403);
-        expect(res.body.code).toBe(ERROR_CODES.FORBIDDEN);
-      } finally {
-        if (prev !== undefined) process.env.ADMIN_SECRET = prev;
-      }
+    it("confirms legacy admin signup endpoint is permanently removed (404)", async () => {
+      const res = await request(app).post("/api/v1/auth/signup").send({
+        name: "Attacker",
+        email: "attacker@example.com",
+        password: "password123",
+        role: "admin",
+      });
+      expect(res.status).toBe(404);
+      expect(res.body.code).toBe(ERROR_CODES.NOT_FOUND);
     });
   });
 
@@ -183,29 +176,9 @@ describe("Phase 1 Foundation", () => {
       expect(result.overall.percentage).toBe(75);
     });
 
-    it("filters stats counts to active users only", async () => {
-      const User = require("../../models/User");
-      const Subject = require("../../models/Subject");
-      const adminController = require("../../controllers/adminController");
-
-      const countSpy = jest.spyOn(User, "countDocuments").mockResolvedValue(10);
-      jest.spyOn(Subject, "countDocuments").mockResolvedValue(3);
-      const aggSpy = jest.spyOn(User, "aggregate").mockResolvedValue([]);
-
-      const json = jest.fn();
-      await adminController.stats({}, { json }, jest.fn());
-
-      expect(countSpy).toHaveBeenCalledWith({ role: "student", active: true });
-      expect(countSpy).toHaveBeenCalledWith({ role: "teacher", active: true });
-      expect(aggSpy).toHaveBeenCalledWith(
-        expect.arrayContaining([{ $match: { role: "student", active: true } }])
-      );
-      expect(json).toHaveBeenCalledWith({
-        students: 10,
-        teachers: 10,
-        subjects: 3,
-        classes: [],
-      });
+    it("blocks unauthenticated access to /api/v1/campus/admin/stats (replaces legacy controller)", async () => {
+      const res = await request(createApp(validateEnv(baseEnv))).get("/api/v1/campus/admin/stats");
+      expect(res.status).toBe(401);
     });
   });
 });

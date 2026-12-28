@@ -141,6 +141,7 @@ export const markAttendanceSessionSchema = z
     isExtraClass: z.boolean().default(false),
     topic: z.string().trim().max(240).optional(),
     clientUpdatedAt: z.string().optional(),
+    expectedVersion: z.coerce.number().int().min(1).optional(),
     records: z
       .array(
         z

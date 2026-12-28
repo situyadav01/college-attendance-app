@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
+import * as PopoverPrimitive from "@radix-ui/react-popover";
+import { Bell, CheckCheck } from "lucide-react";
 import api from "../api/axios";
 import { StatusBadge } from "./ui/primitives";
+import { Button } from "./ui/Button";
 
-export default function NotificationBell() {
+export default function NotificationBell({ compact = false }) {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState([]);
   const [unread, setUnread] = useState(0);
@@ -19,7 +22,11 @@ export default function NotificationBell() {
 
   useEffect(() => {
     load();
-    const timer = setInterval(load, 30000);
+    const timer = setInterval(() => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") {
+        load();
+      }
+    }, 120000);
     return () => clearInterval(timer);
   }, [load]);
 
@@ -42,92 +49,94 @@ export default function NotificationBell() {
   };
 
   return (
-    <div style={{ position: "relative" }}>
-      <button
-        type="button"
-        className="btn-outline"
-        onClick={() => {
-          const next = !open;
-          setOpen(next);
-          if (next) load();
-        }}
-        aria-label={`Notifications (${unread} unread)`}
-        aria-expanded={open}
-        style={{ position: "relative", padding: "6px 12px" }}
-      >
-        Notifications
-        {unread > 0 && (
-          <span
-            data-testid="notification-badge"
-            style={{
-              marginLeft: 6,
-              background: "var(--danger)",
-              color: "#fff",
-              borderRadius: 999,
-              padding: "1px 7px",
-              fontSize: "0.75rem",
-              fontWeight: 700,
-            }}
-          >
-            {unread}
-          </span>
-        )}
-      </button>
-
-      {open && (
-        <div
-          role="region"
-          aria-label="In-app notifications"
-          style={{
-            position: "absolute",
-            right: 0,
-            top: "calc(100% + 8px)",
-            width: "min(360px, 90vw)",
-            maxHeight: 380,
-            overflowY: "auto",
-            background: "var(--surface)",
-            border: "1px solid var(--border)",
-            borderRadius: "var(--radius-md)",
-            boxShadow: "var(--shadow-md)",
-            padding: 12,
-            zIndex: 60,
-          }}
+    <PopoverPrimitive.Root
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) load();
+      }}
+    >
+      <PopoverPrimitive.Trigger asChild>
+        <Button
+          variant="outline"
+          size={compact ? "icon" : "sm"}
+          aria-label={`Notifications (${unread} unread)`}
+          className="relative h-9"
         >
-          <div className="row" style={{ justifyContent: "space-between", marginTop: 0 }}>
-            <b>Notifications</b>
+          <Bell className="h-4 w-4" aria-hidden="true" />
+          {!compact && <span className="hidden sm:inline">Notifications</span>}
+          {unread > 0 && (
+            <span
+              data-testid="notification-badge"
+              className={
+                compact
+                  ? "absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-danger text-white text-[10px] font-bold inline-flex items-center justify-center tabular-nums"
+                  : "min-w-[20px] h-5 px-1.5 rounded-full bg-danger text-white text-[11px] font-semibold inline-flex items-center justify-center tabular-nums"
+              }
+            >
+              {unread > 99 ? "99+" : unread}
+            </span>
+          )}
+        </Button>
+      </PopoverPrimitive.Trigger>
+
+      <PopoverPrimitive.Portal>
+        <PopoverPrimitive.Content
+          align="end"
+          sideOffset={8}
+          aria-label="In-app notifications"
+          className="z-[100] w-[min(360px,calc(100vw-24px))] max-h-[420px] flex flex-col overflow-hidden rounded-xl border border-border bg-surface-elevated shadow-lg"
+        >
+          <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
+            <div className="flex items-center gap-2">
+              <b className="text-sm font-semibold text-fg">Notifications</b>
+              {unread > 0 && (
+                <span className="rounded-full bg-primary-soft px-2 py-0.5 text-[11px] font-semibold text-primary tabular-nums">
+                  {unread} new
+                </span>
+              )}
+            </div>
             {unread > 0 && (
-              <button type="button" className="btn-outline" onClick={markAllRead} style={{ padding: "4px 8px", fontSize: "0.8rem" }}>
+              <button
+                type="button"
+                onClick={markAllRead}
+                className="inline-flex items-center gap-1 bg-transparent border-0 shadow-none p-1 text-xs font-medium text-primary hover:underline"
+              >
+                <CheckCheck className="h-3.5 w-3.5" />
                 Mark all read
               </button>
             )}
           </div>
-          {!items.length && <p className="muted">No notifications yet.</p>}
-          <div className="stack" style={{ gap: 8 }}>
+
+          <div className="overflow-y-auto p-2.5 flex flex-col gap-2">
+            {!items.length && (
+              <p className="m-0 py-6 text-center text-sm text-fg-muted">
+                You are all caught up. No notifications yet.
+              </p>
+            )}
             {items.map((n) => (
               <div
                 key={n._id}
-                style={{
-                  padding: "8px 10px",
-                  borderRadius: "var(--radius-sm)",
-                  border: "1px solid var(--border)",
-                  background: n.readAt ? "var(--surface)" : "var(--primary-soft)",
-                }}
+                className={`rounded-lg border p-3 transition-colors ${
+                  n.readAt
+                    ? "border-border bg-surface"
+                    : "border-primary/25 bg-primary-soft/60"
+                }`}
               >
-                <div className="row" style={{ justifyContent: "space-between", margin: 0 }}>
-                  <b style={{ fontSize: "0.88rem" }}>{n.title}</b>
+                <div className="flex items-start justify-between gap-2">
+                  <b className="text-xs font-semibold text-fg leading-snug">{n.title}</b>
                   {!n.readAt && <StatusBadge label="New" tone="default" />}
                 </div>
-                <p style={{ margin: "4px 0", fontSize: "0.84rem" }}>{n.body}</p>
-                <div className="row" style={{ justifyContent: "space-between", margin: 0 }}>
-                  <small className="muted">
-                    {n.createdAt ? new Date(n.createdAt).toLocaleString() : ""}
+                <p className="m-0 mt-1 text-xs text-fg-secondary leading-relaxed">{n.body}</p>
+                <div className="mt-2 flex items-center justify-between gap-2">
+                  <small className="text-[11px] text-fg-muted tabular-nums">
+                    {n.createdAt ? new Date(n.createdAt).toLocaleString("en-IN") : ""}
                   </small>
                   {!n.readAt && (
                     <button
                       type="button"
-                      className="btn-outline"
                       onClick={() => markRead(n._id)}
-                      style={{ padding: "2px 8px", fontSize: "0.75rem" }}
+                      className="bg-transparent border-0 shadow-none p-0 text-[11px] font-semibold text-primary hover:underline"
                     >
                       Mark read
                     </button>
@@ -136,8 +145,8 @@ export default function NotificationBell() {
               </div>
             ))}
           </div>
-        </div>
-      )}
-    </div>
+        </PopoverPrimitive.Content>
+      </PopoverPrimitive.Portal>
+    </PopoverPrimitive.Root>
   );
 }

@@ -1,14 +1,25 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { ArrowLeft, ArrowRight, KeyRound } from "lucide-react";
 import { setupSchema } from "@attendance/shared";
 import AuthShell from "../components/AuthShell";
 import api from "../api/axios";
 import { useCollege } from "../context/CollegeContext";
 import { errMsg } from "../utils/constants";
+import { Button } from "../components/ui/Button";
+import { FormField, Input } from "../components/ui/Input";
+import { Alert } from "../components/ui/Alert";
+import { Stepper } from "../components/ui/Stepper";
+
+const SETUP_STEPS = [
+  { label: "College", description: "Identity & token" },
+  { label: "First Admin", description: "Administrator login" },
+];
 
 export default function Setup() {
   const nav = useNavigate();
   const { refreshCollege } = useCollege();
+  const [step, setStep] = useState(0);
   const [f, setF] = useState({
     setupToken: "",
     collegeName: "",
@@ -21,13 +32,29 @@ export default function Setup() {
   });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const set = (k) => (e) => {
+    setF({ ...f, [k]: e.target.value });
+    if (error) setError("");
+  };
+
+  const nextStep = () => {
+    if (!f.setupToken.trim()) {
+      setError("Enter the setup token from your server .env file (SETUP_TOKEN).");
+      return;
+    }
+    if (!f.collegeName.trim() || !f.collegeCode.trim() || !f.collegeCity.trim()) {
+      setError("Please fill in college name, short code, and city to continue.");
+      return;
+    }
+    setError("");
+    setStep(1);
+  };
 
   const submit = async (e) => {
     e.preventDefault();
     const parsed = setupSchema.safeParse(f);
     if (!parsed.success) {
-      setError(parsed.error.issues[0]?.message || "Please check all required fields");
+      setError(parsed.error.issues[0]?.message || "Please check all required fields.");
       return;
     }
     setBusy(true);
@@ -44,74 +71,154 @@ export default function Setup() {
   };
 
   return (
-    <AuthShell>
-      <div className="auth-box" style={{ maxWidth: 480 }}>
-        <h2>First-Time College Setup</h2>
-        <p className="muted">
-          Configure your college and create the first College Admin account. This screen disables
-          permanently after completion.
+    <AuthShell variant="compact" headline="Set up your college portal">
+      <div className="auth-box max-w-[490px]">
+        <h2 className="m-0 text-xl font-bold text-fg">First-time college setup</h2>
+        <p className="m-0 mt-1 text-sm text-fg-muted">
+          Configure your college and create the first College Admin account. This screen locks
+          permanently once completed.
         </p>
-        <form onSubmit={submit}>
-          <input
-            type="password"
-            placeholder="Setup token (from server .env SETUP_TOKEN)"
-            required
-            value={f.setupToken}
-            onChange={set("setupToken")}
-          />
-          <input
-            placeholder="College full name"
-            required
-            value={f.collegeName}
-            onChange={set("collegeName")}
-          />
-          <div className="row" style={{ margin: 0 }}>
-            <input
-              style={{ flex: 1 }}
-              placeholder="Short code (e.g. GEC)"
-              required
-              value={f.collegeCode}
-              onChange={set("collegeCode")}
-            />
-            <input
-              style={{ flex: 1 }}
-              placeholder="City"
-              required
-              value={f.collegeCity}
-              onChange={set("collegeCity")}
-            />
+
+        <div className="mt-5 mb-5">
+          <Stepper steps={SETUP_STEPS} currentStep={step} onStepClick={(i) => setStep(i)} />
+        </div>
+
+        <form onSubmit={submit} className="flex flex-col gap-3.5">
+          {step === 0 && (
+            <>
+              <FormField
+                label="Setup token"
+                required
+                hint="Copied from SETUP_TOKEN in server/.env"
+              >
+                {({ id, describedBy, invalid }) => (
+                  <Input
+                    id={id}
+                    type="password"
+                    required
+                    aria-describedby={describedBy}
+                    invalid={invalid}
+                    leftIcon={<KeyRound className="h-4 w-4" />}
+                    placeholder="Enter server setup token"
+                    value={f.setupToken}
+                    onChange={set("setupToken")}
+                  />
+                )}
+              </FormField>
+              <FormField label="College full name" required>
+                {({ id }) => (
+                  <Input
+                    id={id}
+                    required
+                    placeholder="e.g. Government Engineering College"
+                    value={f.collegeName}
+                    onChange={set("collegeName")}
+                  />
+                )}
+              </FormField>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <FormField label="Short code" required>
+                  {({ id }) => (
+                    <Input
+                      id={id}
+                      required
+                      placeholder="e.g. GEC"
+                      value={f.collegeCode}
+                      onChange={set("collegeCode")}
+                    />
+                  )}
+                </FormField>
+                <FormField label="City" required>
+                  {({ id }) => (
+                    <Input
+                      id={id}
+                      required
+                      placeholder="Enter city"
+                      value={f.collegeCity}
+                      onChange={set("collegeCity")}
+                    />
+                  )}
+                </FormField>
+              </div>
+              <FormField label="Logo URL" hint="Optional. Paste a direct image link or leave blank.">
+                {({ id, describedBy }) => (
+                  <Input
+                    id={id}
+                    aria-describedby={describedBy}
+                    placeholder="https://example.edu/logo.png"
+                    value={f.logoUrl}
+                    onChange={set("logoUrl")}
+                  />
+                )}
+              </FormField>
+            </>
+          )}
+
+          {step === 1 && (
+            <>
+              <FormField label="College Admin full name" required>
+                {({ id }) => (
+                  <Input
+                    id={id}
+                    required
+                    placeholder="Full name"
+                    value={f.adminName}
+                    onChange={set("adminName")}
+                  />
+                )}
+              </FormField>
+              <FormField label="Admin email address" required>
+                {({ id }) => (
+                  <Input
+                    id={id}
+                    type="email"
+                    required
+                    placeholder="admin@gmail.com"
+                    value={f.adminEmail}
+                    onChange={set("adminEmail")}
+                  />
+                )}
+              </FormField>
+              <FormField label="Admin password" required hint="Minimum 6 characters">
+                {({ id, describedBy }) => (
+                  <Input
+                    id={id}
+                    type="password"
+                    required
+                    minLength={6}
+                    aria-describedby={describedBy}
+                    placeholder="Create a strong password"
+                    value={f.adminPassword}
+                    onChange={set("adminPassword")}
+                  />
+                )}
+              </FormField>
+            </>
+          )}
+
+          {error && <Alert tone="danger">{error}</Alert>}
+
+          <div className="flex items-center justify-between gap-2 pt-2">
+            {step === 1 ? (
+              <Button variant="outline" onClick={() => setStep(0)} disabled={busy}>
+                <ArrowLeft className="h-4 w-4" />
+                Back
+              </Button>
+            ) : (
+              <span />
+            )}
+
+            {step === 0 ? (
+              <Button size="lg" onClick={nextStep}>
+                Next: First Admin
+                <ArrowRight className="h-4 w-4" />
+              </Button>
+            ) : (
+              <Button type="submit" size="lg" loading={busy}>
+                {busy ? "Setting up..." : "Complete Setup"}
+              </Button>
+            )}
           </div>
-          <input
-            placeholder="Logo URL (optional)"
-            value={f.logoUrl}
-            onChange={set("logoUrl")}
-          />
-          <hr style={{ border: 0, borderTop: "1px solid var(--border)", margin: "4px 0" }} />
-          <input
-            placeholder="First College Admin name"
-            required
-            value={f.adminName}
-            onChange={set("adminName")}
-          />
-          <input
-            type="email"
-            placeholder="First College Admin email"
-            required
-            value={f.adminEmail}
-            onChange={set("adminEmail")}
-          />
-          <input
-            type="password"
-            placeholder="Admin password (min 6)"
-            required
-            minLength={6}
-            value={f.adminPassword}
-            onChange={set("adminPassword")}
-          />
-          {error && <p className="error" role="alert">{error}</p>}
-          <button type="submit" disabled={busy}>
-            {busy ? "Setting up..." : "Complete Setup"}
-          </button>
         </form>
       </div>
     </AuthShell>

@@ -3,6 +3,9 @@ import { useNavigate } from "react-router-dom";
 import AuthShell from "../components/AuthShell";
 import { roleHome, useAuth } from "../context/AuthContext";
 import { errMsg } from "../utils/constants";
+import { Button } from "../components/ui/Button";
+import { FormField, Input } from "../components/ui/Input";
+import { Alert } from "../components/ui/Alert";
 
 export default function ForceChangePassword() {
   const { user, changePassword, logout } = useAuth();
@@ -13,7 +16,10 @@ export default function ForceChangePassword() {
 
   const submit = async (e) => {
     e.preventDefault();
-    if (f.newPassword !== f.confirm) return setError("New passwords do not match");
+    if (f.newPassword !== f.confirm) {
+      setError("New passwords do not match. Please re-enter them.");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -27,22 +33,70 @@ export default function ForceChangePassword() {
   };
 
   return (
-    <AuthShell>
+    <AuthShell variant="compact" headline="Protect your account">
       <div className="auth-box">
-      <h2>Set a new password</h2>
-      <p className="muted">
-        {user?.mustChangePassword
-          ? "For security, you must change your temporary password before continuing."
-          : "Update your account password."}
-      </p>
-      <form onSubmit={submit}>
-        <input type="password" placeholder="Current password" required value={f.currentPassword} onChange={(e) => setF({ ...f, currentPassword: e.target.value })} />
-        <input type="password" placeholder="New password (min 6)" required minLength={6} value={f.newPassword} onChange={(e) => setF({ ...f, newPassword: e.target.value })} />
-        <input type="password" placeholder="Confirm new password" required value={f.confirm} onChange={(e) => setF({ ...f, confirm: e.target.value })} />
-        {error && <p className="error">{error}</p>}
-        <button type="submit" disabled={busy}>{busy ? "Updating..." : "Save new password"}</button>
-        <button type="button" className="btn-outline" onClick={logout}>Logout</button>
-      </form>
+        <h2 className="m-0 text-xl font-bold text-fg">Set a new password</h2>
+        <p className="m-0 mt-1 text-sm text-fg-muted">
+          {user?.mustChangePassword
+            ? "For security, please replace your temporary password before continuing."
+            : "Update your account password."}
+        </p>
+
+        <form onSubmit={submit} className="mt-5 flex flex-col gap-3.5">
+          <FormField label="Current password" required>
+            {({ id }) => (
+              <Input
+                id={id}
+                type="password"
+                required
+                autoComplete="current-password"
+                placeholder="Temporary or current password"
+                value={f.currentPassword}
+                onChange={(e) => setF({ ...f, currentPassword: e.target.value })}
+              />
+            )}
+          </FormField>
+
+          <FormField label="New password" required hint="Minimum 6 characters">
+            {({ id, describedBy }) => (
+              <Input
+                id={id}
+                type="password"
+                required
+                minLength={6}
+                autoComplete="new-password"
+                aria-describedby={describedBy}
+                placeholder="Choose a new password"
+                value={f.newPassword}
+                onChange={(e) => setF({ ...f, newPassword: e.target.value })}
+              />
+            )}
+          </FormField>
+
+          <FormField label="Confirm new password" required>
+            {({ id }) => (
+              <Input
+                id={id}
+                type="password"
+                required
+                minLength={6}
+                autoComplete="new-password"
+                placeholder="Repeat new password"
+                value={f.confirm}
+                onChange={(e) => setF({ ...f, confirm: e.target.value })}
+              />
+            )}
+          </FormField>
+
+          {error && <Alert tone="danger">{error}</Alert>}
+
+          <Button type="submit" size="lg" fullWidth loading={busy}>
+            {busy ? "Updating..." : "Save new password"}
+          </Button>
+          <Button variant="outline" size="md" fullWidth onClick={logout}>
+            Logout
+          </Button>
+        </form>
       </div>
     </AuthShell>
   );

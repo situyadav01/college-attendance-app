@@ -9,6 +9,7 @@
     "dev": "tsx watch src/server.ts",
     "seed": "tsx src/seeds/seed.ts",
     "admin:reset-password": "tsx src/cli/resetAdminPassword.ts",
+    "mail:test": "tsx src/cli/mailTest.ts",
     "test": "jest --runInBand"
   },
   "dependencies": {
@@ -25,10 +26,12 @@
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^8.4.0",
     "multer": "^1.4.5-lts.1",
-    "node-cron": "^3.0.3",
-    "nodemailer": "^6.9.13",
+    "node-cron": "^4.6.2",
+    "nodemailer": "^11.4.1",
+    "pdfkit": "^0.15.2",
     "pino": "^9.6.0",
     "pino-http": "^10.4.0",
+    "qrcode": "^1.5.4",
     "swagger-ui-express": "^5.0.1",
     "zod": "^3.24.2"
   },
@@ -43,6 +46,8 @@
     "@types/multer": "^1.4.12",
     "@types/node": "^22.13.4",
     "@types/nodemailer": "^6.4.17",
+    "@types/pdfkit": "^0.17.7",
+    "@types/qrcode": "^1.5.6",
     "@types/supertest": "^6.0.2",
     "@types/swagger-ui-express": "^4.1.7",
     "jest": "^29.7.0",

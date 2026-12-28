@@ -69,8 +69,9 @@ export function AuthProvider({ children }) {
     return normalized;
   };
 
-  const login = async (email, password) => {
-    const { data } = await api.post("/auth/v2/login", { email, password });
+  const login = async (email, password, totpCode) => {
+    const payload = totpCode ? { email, password, totpCode } : { email, password };
+    const { data } = await api.post("/auth/v2/login", payload);
     return applyAuth(data);
   };
 
@@ -90,6 +91,11 @@ export function AuthProvider({ children }) {
     return data;
   };
 
+  const switchView = async (targetRole) => {
+    const { data } = await api.post("/auth/v2/switch-view", { targetRole });
+    return applyAuth(data);
+  };
+
   const logout = async () => {
     try {
       await api.post("/auth/v2/logout");
@@ -99,7 +105,7 @@ export function AuthProvider({ children }) {
   };
 
   return (
-    <Ctx.Provider value={{ user, loading, login, register, changePassword, logout, roleHome }}>
+    <Ctx.Provider value={{ user, loading, login, register, changePassword, switchView, logout, roleHome }}>
       {children}
     </Ctx.Provider>
   );

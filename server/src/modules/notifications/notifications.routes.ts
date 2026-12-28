@@ -4,9 +4,10 @@ import { z } from "zod";
 import { authenticateV2 } from "../../core/middleware/authV2";
 import { authorizePermission } from "../../core/middleware/rbac";
 import { validate } from "../../core/middleware/validate";
-import { notFound } from "../../core/errors";
+import { forbidden, notFound } from "../../core/errors";
 import { getContext } from "../../core/context";
 import { jobQueue } from "../../core/queue/queue";
+import { recordAudit } from "../audit/audit.service";
 import { NotificationModel } from "./notification.model";
 
 const User = require("../../../models/User");
@@ -64,8 +65,16 @@ router.post("/read-all", async (_req, res, next) => {
 router.post("/announcements", authorizePermission("notifications", "create"), validate({ body: announcementSchema }), async (req, res, next) => {
   try {
     const ctx = getContext();
+    // Teachers cannot broadcast college-wide or to admins/HODs/other teachers
+    if (ctx?.role === "teacher" && req.body.targetRole !== "student") {
+      return next(forbidden("Teachers can only send announcements to students"));
+    }
     const filter: Record<string, unknown> = { collegeId: ctx?.collegeId, active: true, deletedAt: null };
     if (req.body.targetRole !== "all") filter.role = req.body.targetRole;
+    if (ctx?.role === "hod") {
+      if (!ctx.departmentId) return next(forbidden("HOD account is not assigned to a department"));
+      filter.departmentId = ctx.departmentId;
+    }
 
     const recipients = await User.find(filter).select("_id").lean();
     if (recipients.length) {
@@ -81,6 +90,11 @@ router.post("/announcements", authorizePermission("notifications", "create"), va
         }))
       );
     }
+    await recordAudit({
+      action: "announcement.create",
+      entityType: "Notification",
+      newValue: { targetRole: req.body.targetRole, recipientCount: recipients.length },
+    });
     res.status(201).json({ data: { sent: recipients.length } });
   } catch (err) {
     next(err);
@@ -91,6 +105,19 @@ router.get("/delivery-logs", authorizePermission("notifications", "manage"), asy
   try {
     const data = await NotificationModel.find({}).sort({ createdAt: -1 }).limit(100).lean();
     res.json({ data, jobs: jobQueue.listJobs(20) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/failed-emails", authorizePermission("notifications", "manage"), async (_req, res, next) => {
+  try {
+    const data = await NotificationModel.find({ channel: "email", deliveryStatus: "failed" })
+      .select("recipientId title body error type createdAt")
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .lean();
+    res.json({ data, meta: { total: data.length } });
   } catch (err) {
     next(err);
   }

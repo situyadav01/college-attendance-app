@@ -11,6 +11,7 @@ const importBatchSchema = new mongoose.Schema(
     fileName: { type: String, required: true, trim: true },
     fileHash: { type: String, required: true, index: true }, // SHA-256 for idempotency
     uploadedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+    departmentId: { type: mongoose.Schema.Types.ObjectId, ref: "Department", default: null },
     status: {
       type: String,
       enum: ["preview", "queued", "processing", "completed", "failed", "rolled_back"],
@@ -33,6 +34,11 @@ const importBatchSchema = new mongoose.Schema(
       ],
       default: [],
     },
+    progress: {
+      processed: { type: Number, default: 0 },
+      total: { type: Number, default: 0 },
+    },
+    jobId: { type: String, default: null },
     validRowsPreview: { type: [mongoose.Schema.Types.Mixed], default: [] },
     rolledBackAt: { type: Date, default: null },
     rolledBackBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },

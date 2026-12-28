@@ -14,6 +14,13 @@ export const collegeSettingsSchema = z
     emailSenderName: z.string().trim().min(1).max(80).default("College Attendance"),
     timezone: z.string().trim().min(1).max(60).default("Asia/Kolkata"),
     allowedDomains: z.array(z.string().trim().toLowerCase().min(3).max(100)).default([]),
+    idleTimeoutMinutes: z.coerce.number().int().min(0).max(1440).default(60),
+    totpRequiredForAdmins: z.boolean().default(false),
+    recycleBinRetentionDays: z.coerce.number().int().min(1).max(365).default(30),
+    alumniAccessDays: z.coerce.number().int().min(0).max(3650).default(180),
+    rolloverUndoWindowHours: z.coerce.number().int().min(1).max(720).default(72),
+    alertThresholds: z.array(z.coerce.number().min(1).max(100)).max(5).default([80, 75]),
+    pauseAttendanceOnExams: z.boolean().default(true),
   })
   .strict();
 

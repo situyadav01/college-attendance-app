@@ -42,3 +42,6 @@ export const notFound = (message = "Resource not found") =>
 
 export const conflict = (message = "Resource already exists") =>
   new AppError(409, ERROR_CODES.CONFLICT, message);
+
+export const tooManyRequests = (message = "Too many requests") =>
+  new AppError(429, ERROR_CODES.RATE_LIMITED, message);

@@ -4,8 +4,11 @@ import { z } from "zod";
 import { authenticateV2 } from "../../core/middleware/authV2";
 import { authorizePermission } from "../../core/middleware/rbac";
 import { validate } from "../../core/middleware/validate";
-import { conflict, forbidden, notFound } from "../../core/errors";
+import { badRequest, conflict, forbidden, notFound } from "../../core/errors";
+import { CollegeModel } from "../colleges/college.model";
 import { getContext } from "../../core/context";
+import { generateTempPassword } from "../../core/utils/activation";
+import { RefreshTokenModel } from "../auth/refreshToken.model";
 import { recordAudit } from "../audit/audit.service";
 import { NotificationModel } from "../notifications/notification.model";
 import { DepartmentModel } from "../academics/models";
@@ -16,9 +19,15 @@ const router = Router();
 router.use(authenticateV2);
 
 const idParam = z.object({ id: objectIdSchema }).strict();
+const userListQuery = paginationQuerySchema
+  .extend({
+    role: z.enum(["college_admin", "hod", "teacher", "student"]).optional(),
+    status: z.enum(["pending", "invited", "active", "suspended"]).optional(),
+  })
+  .strict();
 
-// Paginated, tenant-scoped user list (HOD sees own dept only; students see self only)
-router.get("/", authorizePermission("users", "read"), validate({ query: paginationQuerySchema.extend({ role: z.string().optional(), status: z.string().optional() }).strict() }), async (req, res, next) => {
+// Paginated, tenant-scoped user list (HOD sees own dept only; fails closed without dept; students see self only)
+router.get("/", authorizePermission("users", "read"), validate({ query: userListQuery }), async (req, res, next) => {
   try {
     const ctx = getContext();
     const { page, limit, search, order, role, status } = req.query as unknown as {
@@ -32,7 +41,10 @@ router.get("/", authorizePermission("users", "read"), validate({ query: paginati
     const filter: Record<string, unknown> = { collegeId: ctx?.collegeId, deletedAt: null };
     if (role) filter.role = role;
     if (status) filter.status = status;
-    if (ctx?.role === "hod" && ctx.departmentId) filter.departmentId = ctx.departmentId;
+    if (ctx?.role === "hod") {
+      if (!ctx.departmentId) return next(forbidden("HOD account is not assigned to a department"));
+      filter.departmentId = ctx.departmentId;
+    }
     if (ctx?.role === "student") filter._id = ctx.userId;
 
     if (search) {
@@ -43,7 +55,7 @@ router.get("/", authorizePermission("users", "read"), validate({ query: paginati
 
     const [data, total] = await Promise.all([
       User.find(filter)
-        .select("-password")
+        .select("-password -totpSecretEncrypted -totpPendingSecretEncrypted")
         .populate("departmentId", "code name")
         .sort({ createdAt: order === "asc" ? 1 : -1 })
         .skip((page - 1) * limit)
@@ -115,7 +127,10 @@ router.get("/pending/count", authorizePermission("users", "approve"), async (_re
   try {
     const ctx = getContext();
     const filter: Record<string, unknown> = { collegeId: ctx?.collegeId, status: "pending", deletedAt: null };
-    if (ctx?.role === "hod" && ctx.departmentId) filter.departmentId = ctx.departmentId;
+    if (ctx?.role === "hod") {
+      if (!ctx.departmentId) return res.json({ data: { count: 0 } });
+      filter.departmentId = ctx.departmentId;
+    }
     const count = await User.countDocuments(filter);
     res.json({ data: { count } });
   } catch (err) {
@@ -128,7 +143,7 @@ router.post("/:id/approve", authorizePermission("users", "approve"), validate({ 
     const ctx = getContext();
     const user = await User.findOne({ _id: req.params.id, collegeId: ctx?.collegeId, deletedAt: null });
     if (!user) return next(notFound("User not found"));
-    if (ctx?.role === "hod" && ctx.departmentId && String(user.departmentId) !== String(ctx.departmentId)) {
+    if (ctx?.role === "hod" && (!ctx.departmentId || String(user.departmentId) !== String(ctx.departmentId))) {
       return next(forbidden("HOD can only approve users in their own department"));
     }
     const oldStatus = user.status;
@@ -164,7 +179,7 @@ router.post("/:id/reject", authorizePermission("users", "approve"), validate({ p
     const ctx = getContext();
     const user = await User.findOne({ _id: req.params.id, collegeId: ctx?.collegeId, deletedAt: null });
     if (!user) return next(notFound("User not found"));
-    if (ctx?.role === "hod" && ctx.departmentId && String(user.departmentId) !== String(ctx.departmentId)) {
+    if (ctx?.role === "hod" && (!ctx.departmentId || String(user.departmentId) !== String(ctx.departmentId))) {
       return next(forbidden("HOD can only reject users in their own department"));
     }
     const oldStatus = user.status;
@@ -199,14 +214,166 @@ router.post("/:id/reject", authorizePermission("users", "approve"), validate({ p
 router.delete("/:id", authorizePermission("users", "delete"), validate({ params: idParam }), async (req, res, next) => {
   try {
     const ctx = getContext();
-    const user = await User.findOneAndUpdate(
-      { _id: req.params.id, collegeId: ctx?.collegeId, deletedAt: null },
-      { $set: { deletedAt: new Date(), active: false, status: "suspended" } },
-      { new: true }
-    );
+    const target = await User.findOne({ _id: req.params.id, collegeId: ctx?.collegeId, deletedAt: null });
+    if (!target) return next(notFound("User not found"));
+    // B6: Protect the last active College Admin from deletion/lockout
+    if (["college_admin", "admin"].includes(target.role)) {
+      const adminCount = await User.countDocuments({
+        collegeId: ctx?.collegeId,
+        role: { $in: ["college_admin", "admin"] },
+        active: true,
+        deletedAt: null,
+      });
+      if (adminCount <= 1) {
+        return next(badRequest("Cannot remove the last active College Admin account"));
+      }
+    }
+    target.deletedAt = new Date();
+    target.active = false;
+    target.status = "suspended";
+    await target.save();
+    await RefreshTokenModel.updateMany({ userId: target._id, revokedAt: null }, { $set: { revokedAt: new Date() } });
+    await recordAudit({ action: "user.soft_delete", entityType: "User", entityId: String(target._id) });
+    res.json({ data: { message: "User soft-deleted", _id: target._id } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Safe admin password reset: generates a random 12-char temporary password shown ONCE,
+// forces change on next login, revokes all active refresh tokens, and audits (never logs password).
+router.post("/:id/reset-password", authorizePermission("users", "manage"), validate({ params: idParam }), async (req, res, next) => {
+  try {
+    const ctx = getContext();
+    const user = await User.findOne({ _id: req.params.id, collegeId: ctx?.collegeId, deletedAt: null });
     if (!user) return next(notFound("User not found"));
-    await recordAudit({ action: "user.soft_delete", entityType: "User", entityId: String(user._id) });
-    res.json({ data: { message: "User soft-deleted", _id: user._id } });
+
+    const tempPassword = generateTempPassword(12);
+    user.password = tempPassword;
+    user.mustChangePassword = true;
+    user.failedLoginAttempts = 0;
+    user.lockUntil = null;
+    if (user.status === "invited") {
+      user.status = "active";
+      user.active = true;
+    }
+    await user.save();
+
+    await RefreshTokenModel.updateMany({ userId: user._id, revokedAt: null }, { $set: { revokedAt: new Date() } });
+    await recordAudit({
+      action: "auth.admin_reset_password",
+      entityType: "User",
+      entityId: String(user._id),
+    });
+
+    res.json({
+      data: {
+        message: "Temporary password generated. Share securely — the user must change it at next login.",
+        tempPassword,
+        mustChangePassword: true,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Admin role update (audited explicitly)
+const updateRoleSchema = z.object({ role: z.enum(["college_admin", "hod", "teacher", "student"]) }).strict();
+router.patch("/:id/role", authorizePermission("users", "manage"), validate({ params: idParam, body: updateRoleSchema }), async (req, res, next) => {
+  try {
+    const ctx = getContext();
+    const user = await User.findOne({ _id: req.params.id, collegeId: ctx?.collegeId, deletedAt: null });
+    if (!user) return next(notFound("User not found"));
+    const oldRole = user.role;
+    // B6: Protect the last active College Admin from being demoted
+    if (["college_admin", "admin"].includes(oldRole) && req.body.role !== "college_admin") {
+      const adminCount = await User.countDocuments({
+        collegeId: ctx?.collegeId,
+        role: { $in: ["college_admin", "admin"] },
+        active: true,
+        deletedAt: null,
+      });
+      if (adminCount <= 1) {
+        return next(badRequest("Cannot demote the last active College Admin account"));
+      }
+    }
+    user.role = req.body.role;
+    await user.save();
+    await RefreshTokenModel.updateMany({ userId: user._id, revokedAt: null }, { $set: { revokedAt: new Date() } });
+    await recordAudit({
+      action: "user.role_change",
+      entityType: "User",
+      entityId: String(user._id),
+      oldValue: { role: oldRole },
+      newValue: { role: req.body.role },
+    });
+    res.json({ data: { _id: user._id, role: user.role } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/* ---------- Recycle Bin (soft-deleted users with configurable retention) ---------- */
+router.get("/recycle-bin", authorizePermission("users", "manage"), async (_req, res, next) => {
+  try {
+    const ctx = getContext();
+    const college = ctx?.collegeId ? await CollegeModel.findById(ctx.collegeId).select("settings.recycleBinRetentionDays").lean() : null;
+    const retentionDays =
+      (college as unknown as { settings?: { recycleBinRetentionDays?: number } } | null)?.settings?.recycleBinRetentionDays ?? 30;
+    const cutoff = Date.now() - retentionDays * 24 * 60 * 60 * 1000;
+
+    const rows = await User.find({ collegeId: ctx?.collegeId, deletedAt: { $ne: null } })
+      .select("name email role rollNo branch department deletedAt")
+      .sort({ deletedAt: -1 })
+      .limit(100)
+      .lean();
+
+    const data = rows.map((u: Record<string, unknown> & { deletedAt: Date }) => {
+      const deletedMs = new Date(u.deletedAt).getTime();
+      const expiresMs = deletedMs + retentionDays * 24 * 60 * 60 * 1000;
+      const daysRemaining = Math.max(0, Math.ceil((expiresMs - Date.now()) / (24 * 60 * 60 * 1000)));
+      return {
+        ...u,
+        daysRemaining,
+        canRestore: deletedMs >= cutoff,
+      };
+    });
+
+    res.json({ data, meta: { retentionDays } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/:id/restore", authorizePermission("users", "manage"), validate({ params: idParam }), async (req, res, next) => {
+  try {
+    const ctx = getContext();
+    const college = ctx?.collegeId ? await CollegeModel.findById(ctx.collegeId).select("settings.recycleBinRetentionDays").lean() : null;
+    const retentionDays =
+      (college as unknown as { settings?: { recycleBinRetentionDays?: number } } | null)?.settings?.recycleBinRetentionDays ?? 30;
+
+    const user = await User.findOne({ _id: req.params.id, collegeId: ctx?.collegeId, deletedAt: { $ne: null } });
+    if (!user) return next(notFound("Deleted user not found in recycle bin"));
+
+    const ageDays = (Date.now() - new Date(user.deletedAt).getTime()) / (24 * 60 * 60 * 1000);
+    if (ageDays > retentionDays) {
+      return next(badRequest(`Restore window of ${retentionDays} days has expired`));
+    }
+
+    user.deletedAt = null;
+    user.status = user.password ? "active" : "invited";
+    user.active = Boolean(user.password);
+    await user.save();
+
+    await recordAudit({
+      action: "recycle_bin.restore",
+      entityType: "User",
+      entityId: String(user._id),
+      newValue: { email: user.email, role: user.role, status: user.status },
+    });
+
+    res.json({ data: { _id: user._id, name: user.name, status: user.status, message: "User restored from recycle bin" } });
   } catch (err) {
     next(err);
   }

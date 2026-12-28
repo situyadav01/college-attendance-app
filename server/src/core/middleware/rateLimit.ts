@@ -7,7 +7,12 @@ export function createApiRateLimiter(max: number) {
     max,
     standardHeaders: true,
     legacyHeaders: false,
-    skip: () => process.env.NODE_ENV === "test",
+    skip: (req) =>
+      process.env.NODE_ENV === "test" ||
+      req.path === "/health" ||
+      req.path === "/ready" ||
+      req.path === "/setup/status" ||
+      req.path === "/auth/v2/refresh",
     handler: (req, res) => {
       res.status(429).json({
         code: ERROR_CODES.RATE_LIMITED,

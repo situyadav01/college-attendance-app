@@ -12,6 +12,11 @@ export const loginSchema = z
   .object({
     email: emailSchema,
     password: z.string().min(1, "Password is required").max(128),
+    totpCode: z
+      .string()
+      .trim()
+      .regex(/^\d{6}$/, "Two-factor code must be 6 digits")
+      .optional(),
   })
   .strict();
 

@@ -10,7 +10,7 @@ const userSchema = new mongoose.Schema(
 
     name: { type: String, required: true, trim: true },
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
-    password: { type: String, required: true, minlength: 6 },
+    password: { type: String, default: null },
     role: {
       type: String,
       enum: ["college_admin", "hod", "admin", "teacher", "student"],
@@ -26,6 +26,16 @@ const userSchema = new mongoose.Schema(
     mustChangePassword: { type: Boolean, default: false },
     failedLoginAttempts: { type: Number, default: 0 },
     lockUntil: { type: Date, default: null },
+    totpEnabled: { type: Boolean, default: false },
+    totpSecretEncrypted: { type: String, default: null },
+    totpPendingSecretEncrypted: { type: String, default: null },
+    lastActiveAt: { type: Date, default: null },
+    secondaryRoles: { type: [String], default: [] },
+    isReadOnly: { type: Boolean, default: false },
+    alumniUntil: { type: Date, default: null },
+    enrollmentStartDate: { type: String, default: null },
+    exitDate: { type: String, default: null },
+    repeatFlag: { type: Boolean, default: false },
 
     // legacy student fields (migrated to StudentProfile in Phase 3)
     rollNo: { type: String, trim: true },
@@ -48,7 +58,7 @@ userSchema.index({ collegeId: 1, role: 1, status: 1, deletedAt: 1 });
 userSchema.index({ collegeId: 1, departmentId: 1, role: 1 });
 
 userSchema.pre("save", async function (next) {
-  if (!this.isModified("password")) return next();
+  if (!this.isModified("password") || !this.password) return next();
   // bcrypt cost 12 for strong password hashing (cost 4 in test for speed)
   const cost = process.env.NODE_ENV === "test" ? 4 : 12;
   this.password = await bcrypt.hash(this.password, cost);
@@ -56,6 +66,7 @@ userSchema.pre("save", async function (next) {
 });
 
 userSchema.methods.matchPassword = function (plain) {
+  if (!this.password) return Promise.resolve(false);
   return bcrypt.compare(plain, this.password);
 };
 

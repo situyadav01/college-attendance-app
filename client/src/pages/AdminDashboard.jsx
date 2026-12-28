@@ -1,119 +1,175 @@
 import { useEffect, useState } from "react";
+import { ArrowRight, BarChart3, BookOpen, CheckCircle2, Circle, GraduationCap, ShieldCheck, Users, UserSquare2 } from "lucide-react";
 import Layout from "../components/Layout";
 import api from "../api/axios";
-import StudentsTab from "../components/admin/StudentsTab";
-import TeachersTab from "../components/admin/TeachersTab";
-import SubjectsTab from "../components/admin/SubjectsTab";
-import TimetableTab from "../components/admin/TimetableTab";
 import ReportsTab from "../components/admin/ReportsTab";
+import HodsTab from "../components/admin/HodsTab";
+import AuditLogsTab from "../components/admin/AuditLogsTab";
 import SettingsTab from "../components/admin/SettingsTab";
-import { ApprovalsInbox } from "../components/approvals/ApprovalsInbox";
+import { UnassignedSubjectsBanner } from "../components/staff/StaffLifecyclePanels";
+import { StatCard, Skeleton } from "../components/ui/primitives";
+import { Alert } from "../components/ui/Alert";
 
-const TABS = ["Home", "Approvals", "Students", "Teachers", "Subjects", "Timetable", "Reports", "Settings"];
+const TABS = ["Overview", "Reports", "HODs & Staff", "Audit Logs", "Settings"];
 
 export default function AdminDashboard() {
-  const [tab, setTab] = useState("Home");
-  const [approvalsBadge, setApprovalsBadge] = useState(0);
-
-  useEffect(() => {
-    api
-      .get("/attendance/approvals/counts")
-      .then((r) => {
-        const c = r.data.data || {};
-        setApprovalsBadge((c.pendingUsers || 0) + (c.pendingCorrections || 0) + (c.pendingExtraClasses || 0));
-      })
-      .catch(() => {});
-  }, []);
+  const [tab, setTab] = useState("Overview");
 
   return (
     <Layout
-      title="Admin / HOD Panel"
+      title="Admin Dashboard"
+      description="College-wide attendance reports, Department Heads, audit logs, and institution settings."
       tabs={TABS}
       tab={tab}
       setTab={setTab}
-      tabBadges={{ Approvals: approvalsBadge }}
     >
-      {tab === "Home" && <Home go={setTab} />}
-      {tab === "Approvals" && <ApprovalsInbox onCountsChange={setApprovalsBadge} />}
-      {tab === "Students" && <StudentsTab />}
-      {tab === "Teachers" && <TeachersTab />}
-      {tab === "Subjects" && <SubjectsTab />}
-      {tab === "Timetable" && <TimetableTab />}
+      {tab === "Overview" && <AdminOverview go={setTab} />}
       {tab === "Reports" && <ReportsTab />}
+      {tab === "HODs & Staff" && <HodsTab />}
+      {tab === "Audit Logs" && <AuditLogsTab />}
       {tab === "Settings" && <SettingsTab />}
     </Layout>
   );
 }
 
 const ACTIONS = [
-  ["Add / upload students", "One by one or from Excel", "Students"],
-  ["Add teachers", "Create teacher logins", "Teachers"],
-  ["Add subjects", "Assign a teacher to each", "Subjects"],
-  ["Build timetable", "Branch + semester wise", "Timetable"],
-  ["Attendance reports", "Class-wise, download Excel", "Reports"],
-  ["Promote / send emails", "Next semester, monthly report", "Settings"],
+  {
+    title: "Attendance Reports",
+    desc: "View branch & semester reports, defaulters, and download Excel.",
+    tab: "Reports",
+    icon: BarChart3,
+  },
+  {
+    title: "Manage HODs",
+    desc: "Assign, reset password, or replace Department Heads.",
+    tab: "HODs & Staff",
+    icon: Users,
+  },
+  {
+    title: "Audit Logs",
+    desc: "Review immutable history of logins, imports, and approvals.",
+    tab: "Audit Logs",
+    icon: ShieldCheck,
+  },
+  {
+    title: "College Settings",
+    desc: "Update logo, attendance threshold, edit window, and promotions.",
+    tab: "Settings",
+    icon: BookOpen,
+  },
 ];
 
-function Home({ go }) {
+function AdminOverview({ go }) {
   const [s, setS] = useState(null);
   const [error, setError] = useState("");
+
   useEffect(() => {
     api
-      .get("/admin/stats")
+      .get("/campus/admin/stats")
       .then((r) => setS(r.data))
-      .catch((e) => setError(e?.response?.data?.message || "Failed to load dashboard stats"));
+      .catch((e) => setError(e?.response?.data?.message || "Failed to load college overview"));
   }, []);
-  if (error) return <p className="error">{error}</p>;
-  if (!s) return <p>Loading...</p>;
 
-  const steps = [
-    ["Teachers added", s.teachers > 0, "Teachers"],
-    ["Subjects added", s.subjects > 0, "Subjects"],
-    ["Students added", s.students > 0, "Students"],
+  if (error) return <Alert tone="danger">{error}</Alert>;
+  if (!s) {
+    return (
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <Skeleton height={108} />
+        <Skeleton height={108} />
+        <Skeleton height={108} />
+        <Skeleton height={108} />
+      </div>
+    );
+  }
+
+  const setupSteps = [
+    { label: "Assign Department Heads (HODs)", done: (s.hods ?? 0) > 0, tab: "HODs & Staff" },
+    { label: "Verify subjects offered by departments", done: s.subjects > 0, tab: "Reports" },
+    { label: "Confirm faculty accounts created", done: s.teachers > 0, tab: "HODs & Staff" },
+    { label: "Confirm student directory populated", done: s.students > 0, tab: "Reports" },
   ];
+  const setupDoneCount = setupSteps.filter((st) => st.done).length;
 
   return (
-    <div>
-      <div className="cards">
-        <div className="card"><h1>{s.students}</h1><p>Students</p></div>
-        <div className="card"><h1>{s.teachers}</h1><p>Teachers</p></div>
-        <div className="card"><h1>{s.subjects}</h1><p>Subjects</p></div>
-      </div>
+    <div className="flex flex-col gap-6">
+      <UnassignedSubjectsBanner />
 
-      <h3>What do you want to do?</h3>
-      <div className="quick">
-        {ACTIONS.map(([t, d, tab]) => (
-          <button key={t} className="quick-btn" onClick={() => go(tab)}>
-            <b>{t}</b>
-            <span>{d}</span>
-          </button>
-        ))}
-      </div>
-
-      {steps.some((x) => !x[1]) && (
-        <>
-          <h3>Setup checklist</h3>
-          <div className="panel">
-            {steps.map(([label, done, tab]) => (
-              <p key={label}>
-                <span className={done ? "ok" : "low"}>{done ? "Done" : "To do"}</span> - {label}
-                {!done && <> <button className="btn-outline" onClick={() => go(tab)}>Go</button></>}
-              </p>
+      {setupDoneCount < setupSteps.length && (
+        <div className="rounded-xl border border-primary/30 bg-primary-soft/50 p-5 flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="m-0 text-sm font-semibold text-fg">Guided Setup Checklist</h3>
+              <p className="m-0 text-xs text-fg-muted">Finish these steps to get your college live quickly.</p>
+            </div>
+            <span className="rounded-full bg-surface border border-border px-2.5 py-0.5 text-xs font-semibold text-primary tabular-nums">
+              {setupDoneCount}/{setupSteps.length} complete
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {setupSteps.map((st) => (
+              <button
+                key={st.label}
+                type="button"
+                onClick={() => go(st.tab)}
+                className="flex items-center gap-2.5 rounded-lg border border-border bg-surface px-3 py-2 text-left text-xs font-medium text-fg hover:border-primary/50"
+              >
+                {st.done ? (
+                  <CheckCircle2 className="h-4 w-4 text-att-good shrink-0" aria-hidden="true" />
+                ) : (
+                  <Circle className="h-4 w-4 text-fg-muted shrink-0" aria-hidden="true" />
+                )}
+                <span className={st.done ? "line-through text-fg-muted" : ""}>{st.label}</span>
+              </button>
             ))}
           </div>
-        </>
+        </div>
       )}
-
-      <h3>Classes (branch + semester)</h3>
-      {s.classes.length === 0 && <p className="muted">No students yet.</p>}
-      <div className="cards">
-        {s.classes.map((c) => (
-          <div className="card small" key={`${c.branch}-${c.semester}`}>
-            <h2>{c.count}</h2>
-            <p>{c.branch} - Sem {c.semester}</p>
-          </div>
-        ))}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <StatCard label="Total Students" value={s.students} icon={<GraduationCap className="h-4 w-4" />} hint="Active across all branches" />
+        <StatCard label="Total Faculty" value={s.teachers} icon={<UserSquare2 className="h-4 w-4" />} hint="Managed by respective HODs" />
+        <StatCard label="Subjects Offered" value={s.subjects} icon={<BookOpen className="h-4 w-4" />} hint="Across all semesters" />
+        <StatCard label="Department Heads" value={s.hods ?? 0} icon={<Users className="h-4 w-4" />} hint="Active HOD accounts" />
       </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {ACTIONS.map((a) => {
+          const Icon = a.icon;
+          return (
+            <button
+              key={a.title}
+              type="button"
+              onClick={() => go(a.tab)}
+              className="group rounded-xl border border-border bg-surface p-5 text-left shadow-xs transition-all duration-fast hover:border-primary/50 hover:shadow-sm flex items-start gap-4"
+            >
+              <span className="h-10 w-10 rounded-lg bg-primary-soft text-primary inline-grid place-items-center shrink-0">
+                <Icon className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <b className="text-sm font-semibold text-fg">{a.title}</b>
+                  <ArrowRight className="h-4 w-4 text-fg-muted transition-transform group-hover:translate-x-0.5 group-hover:text-primary" aria-hidden="true" />
+                </div>
+                <p className="m-0 mt-1 text-xs text-fg-muted">{a.desc}</p>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {s.classes?.length > 0 && (
+        <div className="rounded-xl border border-border bg-surface p-5 shadow-xs flex flex-col gap-3">
+          <h3 className="m-0 text-base font-semibold text-fg">Active Classes Overview</h3>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+            {s.classes.map((c) => (
+              <div key={`${c.branch}-${c.semester}`} className="rounded-lg border border-border bg-surface-subtle p-3">
+                <div className="text-xs font-semibold text-primary">{c.branch} · Sem {c.semester}</div>
+                <div className="mt-1 text-lg font-bold text-fg tabular-nums">{c.count}</div>
+                <div className="text-[11px] text-fg-muted">students</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

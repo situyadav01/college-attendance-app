@@ -5,7 +5,7 @@ COPY package.json package-lock.json* ./
 COPY packages/shared/package.json packages/shared/
 COPY server/package.json server/
 COPY client/package.json client/
-RUN npm install --workspace=@attendance/shared --workspace=@attendance/client --include-workspace-root
+RUN npm ci --workspace=@attendance/shared --workspace=@attendance/client --include-workspace-root
 
 COPY packages/shared packages/shared
 COPY client client

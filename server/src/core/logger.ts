@@ -1,10 +1,19 @@
 import pino from "pino";
 
-const REDACT_PATHS = [
+export const REDACT_PATHS = [
   "password",
   "currentPassword",
   "newPassword",
+  "tempPassword",
   "token",
+  "resetToken",
+  "setupToken",
+  "otp",
+  "activationCode",
+  "totpCode",
+  "totpSecret",
+  "totpSecretEncrypted",
+  "totpPendingSecretEncrypted",
   "adminKey",
   "teacherCode",
   "email",
@@ -15,10 +24,19 @@ const REDACT_PATHS = [
   "req.body.password",
   "req.body.currentPassword",
   "req.body.newPassword",
+  "req.body.token",
+  "req.body.resetToken",
+  "req.body.setupToken",
+  "req.body.otp",
+  "req.body.activationCode",
+  "req.body.totpCode",
+  "req.body.totpSecret",
   "req.body.adminKey",
   "req.body.teacherCode",
   "req.body.email",
   "req.body.rollNo",
+  "req.query.token",
+  "req.query.otp",
   'res.headers["set-cookie"]',
 ];
 

@@ -17,8 +17,21 @@ export const envSchema = z
     SETUP_TOKEN: z.string().optional().default(""),
     TEACHER_CODE: z.string().optional().default(""),
     CLIENT_URL: z.string().min(1).default("http://localhost:5173"),
-    RATE_LIMIT_MAX: z.coerce.number().int().min(10).default(300),
+    COOKIE_SAMESITE: z.enum(["lax", "strict", "none"]).default("lax"),
+    TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(0),
+    SENTRY_DSN: optionalUrl,
+    ENABLE_API_DOCS: z
+      .enum(["true", "false"])
+      .optional()
+      .default("false")
+      .transform((v) => v === "true"),
+    RATE_LIMIT_MAX: z.coerce.number().int().min(10).default(1200),
     AUTH_RATE_LIMIT_MAX: z.coerce.number().int().min(5).default(20),
+    SMTP_ENABLED: z
+      .enum(["true", "false"])
+      .optional()
+      .default("false")
+      .transform((v) => v === "true"),
     SMTP_HOST: z.string().default("smtp.gmail.com"),
     SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
     SMTP_USER: z.string().optional().default(""),
@@ -38,6 +51,21 @@ export const envSchema = z
         code: z.ZodIssueCode.custom,
         path: ["CLIENT_URL"],
         message: "Wildcard CORS origin is not allowed in production",
+      });
+    }
+    // Fail fast if SMTP is explicitly enabled or partially configured
+    const hasPartialSmtp = Boolean(env.SMTP_USER) !== Boolean(env.SMTP_PASS);
+    if (env.SMTP_ENABLED && (!env.SMTP_HOST || !env.SMTP_USER || !env.SMTP_PASS)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["SMTP_USER"],
+        message: "SMTP_HOST, SMTP_USER, and SMTP_PASS are all required when SMTP_ENABLED=true",
+      });
+    } else if (hasPartialSmtp) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["SMTP_PASS"],
+        message: "Both SMTP_USER and SMTP_PASS must be set together",
       });
     }
   });

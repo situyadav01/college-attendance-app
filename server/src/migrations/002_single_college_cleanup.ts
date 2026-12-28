@@ -152,7 +152,7 @@ async function run() {
   const deletedUserIds: unknown[] = [];
   if (bce) {
     const bceUsers = await db.collection("users").find({ collegeId: bce._id }).project({ _id: 1 }).toArray();
-    deletedUserIds.push(...bceUsers.map((u: { _id: unknown }) => u._id));
+    deletedUserIds.push(...bceUsers.map((u: unknown) => (u as { _id: unknown })._id));
     for (const colName of TENANT_COLLECTIONS) {
       await db.collection(colName).deleteMany({ collegeId: bce._id });
     }
@@ -161,7 +161,7 @@ async function run() {
 
   // 5. Delete super_admin users and revoke tokens for any deleted users
   const saUsers = await db.collection("users").find({ role: "super_admin" }).project({ _id: 1 }).toArray();
-  deletedUserIds.push(...saUsers.map((u: { _id: unknown }) => u._id));
+  deletedUserIds.push(...saUsers.map((u: unknown) => (u as { _id: unknown })._id));
   await db.collection("users").deleteMany({ role: "super_admin" });
 
   if (deletedUserIds.length > 0) {

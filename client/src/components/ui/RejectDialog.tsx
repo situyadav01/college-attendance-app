@@ -1,10 +1,13 @@
-import React, { useState } from "react";
-import { rejectUserSchema } from "@attendance/shared";
+import React, { useEffect, useState } from "react";
+import * as DialogPrimitive from "@radix-ui/react-dialog";
+import { X } from "lucide-react";
+import { Button } from "./Button";
+import { Textarea } from "./Input";
 
 interface RejectDialogProps {
   open: boolean;
   title: string;
-  description: string;
+  description?: string;
   busy?: boolean;
   onConfirm: (reason: string) => void;
   onCancel: () => void;
@@ -21,76 +24,79 @@ export function RejectDialog({
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
 
-  if (!open) return null;
+  useEffect(() => {
+    if (open) {
+      setReason("");
+      setError("");
+    }
+  }, [open]);
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    const parsed = rejectUserSchema.safeParse({ reason });
-    if (!parsed.success) {
-      setError(parsed.error.issues[0]?.message || "Rejection reason is required");
+    const trimmed = reason.trim();
+    if (trimmed.length < 3) {
+      setError("Please enter a rejection reason (at least 3 characters).");
       return;
     }
-    setError("");
-    const value = parsed.data.reason;
-    setReason("");
-    onConfirm(value);
+    onConfirm(trimmed);
   };
 
   return (
-    <div
-      className="overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="reject-dialog-title"
-      onClick={onCancel}
-    >
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-head">
-          <h3 id="reject-dialog-title">{title}</h3>
-          <button type="button" className="btn-outline" onClick={onCancel}>
-            Cancel
-          </button>
-        </div>
-        <p className="muted">{description}</p>
-        <form className="stack" onSubmit={submit}>
-          <label htmlFor="reject-reason-input">
-            <b>Rejection reason (required)</b>
-          </label>
-          <textarea
-            id="reject-reason-input"
-            rows={3}
-            placeholder="Explain why this request is rejected..."
-            value={reason}
-            onChange={(e) => {
-              setReason(e.target.value);
-              if (error) setError("");
-            }}
-            style={{
-              padding: "8px 10px",
-              borderRadius: 6,
-              border: "1px solid var(--border)",
-              background: "var(--surface)",
-              color: "var(--text)",
-              fontFamily: "inherit",
-            }}
-            autoFocus
-            required
-          />
-          {error && (
-            <p className="error" role="alert">
-              {error}
-            </p>
-          )}
-          <div className="row" style={{ justifyContent: "flex-end" }}>
-            <button type="button" className="btn-outline" onClick={onCancel}>
-              Cancel
-            </button>
-            <button type="submit" className="btn-danger" disabled={busy}>
-              {busy ? "Rejecting..." : "Confirm Reject"}
-            </button>
+    <DialogPrimitive.Root open={open} onOpenChange={(next) => !next && onCancel()}>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay className="erp-dialog-overlay fixed inset-0 z-[90] bg-slate-950/55 backdrop-blur-[2px]" />
+        <DialogPrimitive.Content className="erp-dialog-content fixed left-1/2 top-1/2 z-[95] w-[calc(100vw-32px)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-xl border border-border bg-surface-elevated p-6 shadow-lg focus:outline-none">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <DialogPrimitive.Title className="m-0 text-base font-semibold text-fg">
+                {title}
+              </DialogPrimitive.Title>
+              {description && (
+                <DialogPrimitive.Description className="m-0 mt-1 text-sm text-fg-muted">
+                  {description}
+                </DialogPrimitive.Description>
+              )}
+            </div>
+            <DialogPrimitive.Close
+              aria-label="Close dialog"
+              className="bg-transparent border-0 text-fg-muted hover:bg-surface-muted hover:text-fg rounded-md p-1 h-8 w-8"
+            >
+              <X className="h-4 w-4" />
+            </DialogPrimitive.Close>
           </div>
-        </form>
-      </div>
-    </div>
+          <form onSubmit={submit} className="mt-4 flex flex-col gap-3">
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="reject-reason-input" className="text-sm font-medium text-fg-secondary">
+                Reason for rejection <span className="text-danger">*</span>
+              </label>
+              <Textarea
+                id="reject-reason-input"
+                rows={3}
+                value={reason}
+                onChange={(e) => {
+                  setReason(e.target.value);
+                  if (error) setError("");
+                }}
+                placeholder="Explain clearly why this request is rejected..."
+                invalid={Boolean(error)}
+              />
+            </div>
+            {error && (
+              <p role="alert" className="m-0 text-xs font-medium text-danger">
+                {error}
+              </p>
+            )}
+            <div className="flex justify-end gap-2 pt-1">
+              <Button variant="outline" onClick={onCancel} disabled={busy}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="danger" loading={busy}>
+                Confirm Reject
+              </Button>
+            </div>
+          </form>
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
   );
 }

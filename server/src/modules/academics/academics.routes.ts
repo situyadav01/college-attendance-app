@@ -15,7 +15,7 @@ import { z } from "zod";
 import { authenticateV2 } from "../../core/middleware/authV2";
 import { authorizePermission, requireRoles } from "../../core/middleware/rbac";
 import { validate } from "../../core/middleware/validate";
-import { badRequest, notFound } from "../../core/errors";
+import { badRequest, forbidden, notFound } from "../../core/errors";
 import { getContext } from "../../core/context";
 import { recordAudit } from "../audit/audit.service";
 import {
@@ -154,8 +154,12 @@ router.post("/batches", authorizePermission("academics", "create"), validate({ b
 
 router.post("/batches/:id/rollover", requireRoles("college_admin", "hod"), validate({ params: idParam, body: rolloverBatchSchema }), async (req, res, next) => {
   try {
+    const ctx = getContext();
     const batch = await BatchModel.findOne({ _id: req.params.id, deletedAt: null });
     if (!batch) return next(notFound("Batch not found"));
+    if (ctx?.role === "hod" && (!ctx.departmentId || String(batch.departmentId) !== String(ctx.departmentId))) {
+      return next(forbidden("HOD can only manage batches in their own department"));
+    }
 
     const { detainStudentIds, graduate, targetSemester } = req.body;
     const detainedSet = new Set<string>(detainStudentIds);
@@ -293,10 +297,14 @@ router.get("/offerings", authorizePermission("subject_offerings", "read"), valid
 
 router.post("/offerings", authorizePermission("subject_offerings", "create"), validate({ body: createSubjectOfferingSchema }), async (req, res, next) => {
   try {
+    const ctx = getContext();
+    if (ctx?.role === "hod" && (!ctx.departmentId || String(req.body.departmentId) !== String(ctx.departmentId))) {
+      return next(forbidden("HOD can only create offerings in their own department"));
+    }
     // Consistency check: section must belong to the same department and batch
     const section = await SectionModel.findOne({ _id: req.body.sectionId, deletedAt: null }).lean();
     if (!section) return next(badRequest("Section not found"));
-    if (String((section as { departmentId: unknown }).departmentId) !== String(req.body.departmentId)) {
+    if (String((section as unknown as { departmentId: unknown }).departmentId) !== String(req.body.departmentId)) {
       return next(badRequest("Section does not belong to the specified department"));
     }
 
@@ -310,6 +318,21 @@ router.post("/offerings", authorizePermission("subject_offerings", "create"), va
 
 router.get("/offerings/:id/enrollments", authorizePermission("enrollments", "read"), validate({ params: idParam }), async (req, res, next) => {
   try {
+    const ctx = getContext();
+    const offering = await SubjectOfferingModel.findOne({ _id: req.params.id, deletedAt: null }).lean();
+    if (!offering) return next(notFound("Subject offering not found"));
+    const off = offering as unknown as { teacherId?: unknown; departmentId?: unknown };
+
+    if (ctx?.role === "student") {
+      return next(forbidden("Students cannot list class enrollments"));
+    }
+    if (ctx?.role === "teacher" && String(off.teacherId) !== String(ctx.userId)) {
+      return next(forbidden("Teachers can only view enrollments for their own subjects"));
+    }
+    if (ctx?.role === "hod" && (!ctx.departmentId || String(off.departmentId) !== String(ctx.departmentId))) {
+      return next(forbidden("HOD can only view enrollments in their own department"));
+    }
+
     const data = await EnrollmentModel.find({ offeringId: req.params.id, deletedAt: null, status: { $ne: "dropped" } })
       .populate("studentId", "name email rollNo")
       .lean();
@@ -323,8 +346,16 @@ router.post("/offerings/:id/enrollments", authorizePermission("enrollments", "cr
   try {
     const offering = await SubjectOfferingModel.findOne({ _id: req.params.id, deletedAt: null }).lean();
     if (!offering) return next(notFound("Subject offering not found"));
+    const off = offering as unknown as { academicSessionId: unknown; departmentId?: unknown };
 
     const ctx = getContext();
+    if (ctx?.role === "hod" && (!ctx.departmentId || String(off.departmentId) !== String(ctx.departmentId))) {
+      return next(forbidden("HOD can only enroll students in their own department"));
+    }
+    if (req.body.studentIds.length > 200) {
+      return next(badRequest("Cannot enroll more than 200 students in one request"));
+    }
+
     const ops = req.body.studentIds.map((studentId: string) => ({
       updateOne: {
         filter: {
@@ -334,7 +365,7 @@ router.post("/offerings/:id/enrollments", authorizePermission("enrollments", "cr
         },
         update: {
           $set: {
-            academicSessionId: (offering as { academicSessionId: unknown }).academicSessionId,
+            academicSessionId: off.academicSessionId,
             status: req.body.status,
             deletedAt: null,
           },

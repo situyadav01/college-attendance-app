@@ -1,4 +1,4 @@
-import { Router } from "express";
+import { Router, type NextFunction, type Request, type Response } from "express";
 import multer from "multer";
 import crypto from "crypto";
 import { objectIdSchema } from "@attendance/shared";
@@ -6,9 +6,15 @@ import { z } from "zod";
 import { authenticateV2 } from "../../core/middleware/authV2";
 import { authorizePermission } from "../../core/middleware/rbac";
 import { validate } from "../../core/middleware/validate";
-import { badRequest, notFound } from "../../core/errors";
-import { getContext } from "../../core/context";
-import { readSpreadsheetBuffer } from "../../core/utils/excel";
+import { badRequest, forbidden, notFound } from "../../core/errors";
+import { getContext, runWithContext } from "../../core/context";
+import { readSpreadsheetBuffer, buildXlsxFromAoA, buildXlsxFromObjects } from "../../core/utils/excel";
+import { csvEscape } from "../../core/utils/safeOutput";
+import { generateActivationCode, normalizeActivationCode } from "../../core/utils/activation";
+import { buildActivationEmailHtml, queueEmail } from "../../core/mail";
+import { AuthTokenModel } from "../auth/authToken.model";
+import { CollegeModel } from "../colleges/college.model";
+import { DepartmentModel } from "../academics/models";
 import { recordAudit } from "../audit/audit.service";
 import { ImportBatchModel } from "./importBatch.model";
 
@@ -32,17 +38,33 @@ const normKeys = (row: Record<string, unknown>) => {
   return out;
 };
 
-const csvEscape = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-
 const router = Router();
 router.use(authenticateV2);
 
 const idParam = z.object({ id: objectIdSchema }).strict();
 
+async function getHodDepartment(departmentId: string | undefined) {
+  if (!departmentId) return null;
+  const dept = await DepartmentModel.findOne({ _id: departmentId, deletedAt: null }).lean();
+  return dept as { _id: unknown; name: string; code: string } | null;
+}
+
+function isSameDept(input: string, dept: { name: string; code: string }): boolean {
+  const norm = input.trim().toLowerCase();
+  return norm === dept.code.trim().toLowerCase() || norm === dept.name.trim().toLowerCase();
+}
+
 // History of imports
 router.get("/", authorizePermission("imports", "read"), async (_req, res, next) => {
   try {
-    const data = await ImportBatchModel.find({})
+    const ctx = getContext();
+    const filter: Record<string, unknown> = {};
+    if (ctx?.role === "hod") {
+      if (!ctx.departmentId) return next(forbidden("HOD account is not assigned to a department"));
+      filter.type = "teachers";
+      filter.departmentId = ctx.departmentId;
+    }
+    const data = await ImportBatchModel.find(filter)
       .select("-validRowsPreview")
       .sort({ createdAt: -1 })
       .limit(50)
@@ -53,39 +75,108 @@ router.get("/", authorizePermission("imports", "read"), async (_req, res, next) 
   }
 });
 
-// Download template (.csv / .xlsx)
-router.get("/templates/:type", authorizePermission("imports", "read"), (req, res) => {
-  const type = req.params.type;
-  const rows =
-    type === "teachers"
-      ? [
-          ["name", "email", "department", "password"],
-          ["Prof. Example", "prof@college.edu", "CSE", ""],
-        ]
-      : [
-          ["name", "email", "rollNo", "branch", "batch", "semester", "password"],
-          ["Rahul Kumar", "rahul@example.com", "25CSE001", "CSE", "2k25-29", 1, ""],
-        ];
-  const csv = rows.map((r) => r.map(csvEscape).join(",")).join("\n");
-  res.setHeader("Content-Type", "text/csv; charset=utf-8");
-  res.setHeader("Content-Disposition", `attachment; filename="${type}-template.csv"`);
-  res.send(csv);
+// Download template (.csv or .xlsx via ?format=xlsx)
+router.get("/templates/:type", authorizePermission("imports", "read"), async (req, res, next) => {
+  try {
+    const ctx = getContext();
+    const type = req.params.type;
+    if (type !== "students" && type !== "teachers") {
+      return next(badRequest("Template type must be 'students' or 'teachers'"));
+    }
+
+    let hodDeptCode = "CSE";
+    if (type === "teachers") {
+      if (ctx?.role !== "hod") {
+        return next(forbidden("Only HOD can access the teacher import template"));
+      }
+      const dept = await getHodDepartment(ctx.departmentId);
+      if (!dept) return next(forbidden("HOD account is not assigned to a department"));
+      hodDeptCode = dept.code;
+    }
+
+    const rows: Array<Array<string | number>> =
+      type === "teachers"
+        ? [
+            ["name", "email", "department"],
+            ["Prof. Example", "prof@gmail.com", hodDeptCode],
+          ]
+        : [
+            ["name", "email", "rollNo", "branch", "batch", "semester"],
+            ["Rahul Kumar", "rahul@gmail.com", "25CSE001", "CSE", "2k25-29", 1],
+          ];
+
+    if (req.query.format === "xlsx") {
+      const buf = await buildXlsxFromAoA(rows, type === "teachers" ? "Teachers" : "Students");
+      res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+      res.setHeader("Content-Disposition", `attachment; filename="${type}-template.xlsx"`);
+      return res.send(buf);
+    }
+
+    const csv = rows.map((r) => r.map(csvEscape).join(",")).join("\n");
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${type}-template.csv"`);
+    res.send(csv);
+  } catch (err) {
+    next(err);
+  }
 });
 
+function restoreContextFromReq(req: Request, _res: Response, next: NextFunction): void {
+  if (getContext()?.collegeId || !req.user) return next();
+  const u = req.user as {
+    _id: unknown;
+    role: string;
+    collegeId?: unknown;
+    departmentId?: unknown;
+  };
+  runWithContext(
+    {
+      requestId: req.id,
+      userId: String(u._id),
+      role: u.role as never,
+      collegeId: u.collegeId ? String(u.collegeId) : undefined,
+      departmentId: u.departmentId ? String(u.departmentId) : undefined,
+      ip: req.ip,
+      userAgent: req.header("user-agent"),
+      bypassTenantScope: false,
+    },
+    () => next()
+  );
+}
+
 // Step 1: Dry-run preview with SHA-256 idempotency + DB/file duplicate detection
-router.post("/preview", authorizePermission("imports", "create"), upload.single("file"), async (req, res, next) => {
+router.post("/preview", authorizePermission("imports", "create"), upload.single("file"), restoreContextFromReq, async (req, res, next) => {
   try {
     if (!req.file) return next(badRequest("Upload an .xlsx, .xls, or .csv file"));
     const ctx = getContext();
-    const type = (req.body.type || "students") as "students" | "teachers";
+    const rawType = String(req.body.type || "students").trim().toLowerCase();
+    if (rawType !== "students" && rawType !== "teachers") {
+      return next(badRequest("Import type must be 'students' or 'teachers'"));
+    }
+    const type = rawType as "students" | "teachers";
+
+    // Strict rule: ONLY HOD can bulk-import teachers, strictly for their own department
+    let hodDept: { _id: unknown; name: string; code: string } | null = null;
+    if (type === "teachers") {
+      if (ctx?.role !== "hod") {
+        return next(forbidden("Only HOD can import teachers via Excel"));
+      }
+      hodDept = await getHodDepartment(ctx.departmentId);
+      if (!hodDept) return next(forbidden("HOD account is not assigned to a department"));
+    }
+
     const fileHash = crypto.createHash("sha256").update(req.file.buffer).digest("hex");
 
     // Idempotency check: prevent accidental duplicate re-upload of an already completed batch
-    const duplicateBatch = await ImportBatchModel.findOne({
+    const duplicateQuery: Record<string, unknown> = {
       fileHash,
       type,
       status: "completed",
-    }).lean();
+    };
+    if (type === "teachers" && hodDept) {
+      duplicateQuery.departmentId = hodDept._id;
+    }
+    const duplicateBatch = await ImportBatchModel.findOne(duplicateQuery).lean();
     if (duplicateBatch) {
       return res.json({
         data: {
@@ -102,27 +193,46 @@ router.post("/preview", authorizePermission("imports", "create"), upload.single(
 
     const rowErrors: Array<{ row: number; field: string; message: string }> = [];
     const validRows: Array<Record<string, unknown>> = [];
+    const previewRows: Array<{
+      row: number;
+      name: string;
+      email: string;
+      department: string;
+      rollNo: string;
+      ok: boolean;
+      reason: string;
+    }> = [];
     const seenEmails = new Set<string>();
     const seenRolls = new Set<string>();
 
     const parsed = rawRows.map((r, i) => {
       const n = normKeys(r);
+      const sheetDept = n.department || n.dept || n.branch || "";
       return {
         row: i + 2,
         name: n.name || "",
         email: (n.email || "").toLowerCase(),
         rollNo: (n.rollno || n.roll || n.rollnumber || "").toUpperCase(),
-        branch: n.branch || String(req.body.branch || "").trim(),
+        department: type === "teachers" ? sheetDept || hodDept?.code || "" : "",
+        branch:
+          type === "teachers"
+            ? hodDept?.code || ""
+            : n.branch || String(req.body.branch || "").trim(),
+        departmentId: type === "teachers" && hodDept ? String(hodDept._id) : undefined,
         batch: n.batch || String(req.body.batch || "").trim(),
         semester: Number(n.semester || req.body.semester || 1),
-        password: n.password || "",
+        // Imported users never accept passwords from spreadsheets (always one-time activation code)
+        password: "",
       };
     });
 
     const existing = await User.find({
+      collegeId: ctx?.collegeId,
       $or: [
         { email: { $in: parsed.map((p) => p.email).filter(Boolean) } },
-        { rollNo: { $in: parsed.map((p) => p.rollNo).filter(Boolean) } },
+        ...(type === "students"
+          ? [{ rollNo: { $in: parsed.map((p) => p.rollNo).filter(Boolean) } }]
+          : []),
       ],
     })
       .select("email rollNo")
@@ -131,24 +241,58 @@ router.post("/preview", authorizePermission("imports", "create"), upload.single(
     const existingRolls = new Set(existing.map((u: { rollNo?: string }) => u.rollNo).filter(Boolean));
 
     for (const p of parsed) {
+      let errField = "";
+      let errMsg = "";
       if (!p.name) {
-        rowErrors.push({ row: p.row, field: "name", message: "Name is required" });
+        errField = "name";
+        errMsg = "Name is required";
       } else if (!/^\S+@\S+\.\S+$/.test(p.email)) {
-        rowErrors.push({ row: p.row, field: "email", message: "Invalid email" });
+        errField = "email";
+        errMsg = "Invalid email";
       } else if (type === "students" && !p.rollNo) {
-        rowErrors.push({ row: p.row, field: "rollNo", message: "Roll no is required" });
+        errField = "rollNo";
+        errMsg = "Roll no is required";
+      } else if (type === "teachers" && hodDept && p.department && !isSameDept(p.department, hodDept)) {
+        errField = "department";
+        errMsg = `Only ${hodDept.code} teachers allowed for your department`;
       } else if (existingEmails.has(p.email)) {
-        rowErrors.push({ row: p.row, field: "email", message: "Email already exists in DB" });
+        errField = "email";
+        errMsg = "Email already exists in DB";
       } else if (type === "students" && existingRolls.has(p.rollNo)) {
-        rowErrors.push({ row: p.row, field: "rollNo", message: "Roll no already exists in DB" });
+        errField = "rollNo";
+        errMsg = "Roll no already exists in DB";
       } else if (seenEmails.has(p.email)) {
-        rowErrors.push({ row: p.row, field: "email", message: "Duplicate email inside file" });
+        errField = "email";
+        errMsg = "Duplicate email inside file";
       } else if (type === "students" && seenRolls.has(p.rollNo)) {
-        rowErrors.push({ row: p.row, field: "rollNo", message: "Duplicate roll no inside file" });
+        errField = "rollNo";
+        errMsg = "Duplicate roll no inside file";
+      }
+
+      if (errMsg) {
+        rowErrors.push({ row: p.row, field: errField, message: errMsg });
+        previewRows.push({
+          row: p.row,
+          name: p.name,
+          email: p.email,
+          department: type === "teachers" ? p.department : p.branch,
+          rollNo: p.rollNo,
+          ok: false,
+          reason: errMsg,
+        });
       } else {
         seenEmails.add(p.email);
-        if (p.rollNo) seenRolls.add(p.rollNo);
+        if (type === "students" && p.rollNo) seenRolls.add(p.rollNo);
         validRows.push(p);
+        previewRows.push({
+          row: p.row,
+          name: p.name,
+          email: p.email,
+          department: type === "teachers" ? hodDept?.code || p.department : p.branch,
+          rollNo: p.rollNo,
+          ok: true,
+          reason: "",
+        });
       }
     }
 
@@ -157,6 +301,7 @@ router.post("/preview", authorizePermission("imports", "create"), upload.single(
       fileName: req.file.originalname,
       fileHash,
       uploadedBy: ctx?.userId,
+      departmentId: hodDept ? hodDept._id : null,
       status: "preview",
       counts: {
         total: parsed.length,
@@ -175,6 +320,7 @@ router.post("/preview", authorizePermission("imports", "create"), upload.single(
         duplicate: false,
         counts: batch.counts,
         rowErrors: rowErrors.slice(0, 200),
+        previewRows: previewRows.slice(0, 200),
       },
     });
   } catch (err) {
@@ -185,12 +331,26 @@ router.post("/preview", authorizePermission("imports", "create"), upload.single(
 // Downloadable error CSV for failed rows
 router.get("/:id/errors.csv", authorizePermission("imports", "read"), validate({ params: idParam }), async (req, res, next) => {
   try {
+    const ctx = getContext();
     const batch = await ImportBatchModel.findById(req.params.id).lean();
     if (!batch) return next(notFound("Import batch not found"));
+    const b = batch as unknown as {
+      type?: string;
+      departmentId?: unknown;
+      rowErrors?: Array<{ row: number; field: string; message: string }>;
+    };
+    if (ctx?.role === "hod") {
+      if (b.type !== "teachers" || !ctx.departmentId || String(b.departmentId) !== String(ctx.departmentId)) {
+        return next(forbidden("You can only access error reports for your department's teacher imports"));
+      }
+    }
     const header = "row,field,message";
-    const lines = ((batch as { rowErrors?: Array<{ row: number; field: string; message: string }> }).rowErrors || []).map(
-      (e) => [e.row, e.field, e.message].map(csvEscape).join(",")
-    );
+    const lines = (b.rowErrors || []).map((e) => [e.row, e.field, e.message].map(csvEscape).join(","));
+    await recordAudit({
+      action: "import.errors_export",
+      entityType: "ImportBatch",
+      entityId: String(req.params.id),
+    });
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="import-errors-${req.params.id}.csv"`);
     res.send([header, ...lines].join("\n"));
@@ -199,72 +359,189 @@ router.get("/:id/errors.csv", authorizePermission("imports", "read"), validate({
   }
 });
 
-// Step 2: Commit previewed batch
-router.post("/:id/commit", authorizePermission("imports", "create"), validate({ params: idParam }), async (req, res, next) => {
+// E4: Progress polling endpoint for queued/large imports
+router.get("/:id/status", authorizePermission("imports", "read"), validate({ params: idParam }), async (req, res, next) => {
   try {
     const ctx = getContext();
-    const batch = await ImportBatchModel.findById(req.params.id);
+    const batch = await ImportBatchModel.findById(req.params.id)
+      .select("type status counts progress jobId fileName departmentId createdAt updatedAt")
+      .lean();
     if (!batch) return next(notFound("Import batch not found"));
-    if (batch.status !== "preview") return next(badRequest(`Batch cannot be committed from status "${batch.status}"`));
-
-    batch.status = "processing";
-    await batch.save();
-
-    let created = 0;
-    const runtimeErrors: Array<{ row: number; field: string; message: string }> = [];
-    for (const row of batch.validRowsPreview as Array<Record<string, unknown>>) {
-      try {
-        await User.create({
-          collegeId: ctx?.collegeId,
-          importBatchId: batch._id,
-          name: row.name,
-          email: row.email,
-          rollNo: row.rollNo || undefined,
-          branch: row.branch || undefined,
-          batch: row.batch || undefined,
-          semester: row.semester || undefined,
-          password: String(row.password || row.rollNo || "ChangeMe123"),
-          role: batch.type === "teachers" ? "teacher" : "student",
-          status: "active",
-          active: true,
-          mustChangePassword: !row.password,
-        });
-        created++;
-      } catch (e) {
-        runtimeErrors.push({
-          row: Number(row.row || 0),
-          field: "email",
-          message: e instanceof Error ? e.message : "Insert failed",
-        });
+    const b = batch as unknown as { type?: string; departmentId?: unknown };
+    if (ctx?.role === "hod") {
+      if (b.type !== "teachers" || !ctx.departmentId || String(b.departmentId) !== String(ctx.departmentId)) {
+        return next(forbidden("You can only check progress for your department's teacher imports"));
       }
     }
-
-    batch.status = "completed";
-    batch.counts.created = created;
-    batch.counts.failed = (batch.counts.failed || 0) + runtimeErrors.length;
-    batch.rowErrors.push(...runtimeErrors);
-    batch.validRowsPreview = [];
-    await batch.save();
-
-    await recordAudit({
-      action: "import.commit",
-      entityType: "ImportBatch",
-      entityId: String(batch._id),
-      newValue: batch.counts,
-    });
-
     res.json({ data: batch });
   } catch (err) {
     next(err);
   }
 });
 
-// One-click rollback of an entire import batch
+// Step 2: Commit previewed batch (auto-async w/ progress for >=200 rows or ?async=true)
+router.post("/:id/commit", authorizePermission("imports", "create"), validate({ params: idParam }), async (req, res, next) => {
+  try {
+    const ctx = getContext();
+    const batch = await ImportBatchModel.findById(req.params.id);
+    if (!batch) return next(notFound("Import batch not found"));
+
+    if (batch.type === "teachers") {
+      if (ctx?.role !== "hod") {
+        return next(forbidden("Only HOD can commit teacher Excel imports"));
+      }
+      if (!ctx.departmentId || String(batch.departmentId) !== String(ctx.departmentId)) {
+        return next(forbidden("You can only commit teacher imports for your own department"));
+      }
+    }
+
+    if (batch.status !== "preview") return next(badRequest(`Batch cannot be committed from status "${batch.status}"`));
+
+    const rowsToProcess = (batch.validRowsPreview || []) as Array<Record<string, unknown>>;
+    const runAsync = req.query.async === "true" || rowsToProcess.length >= 200;
+    const jobId = `imp-${crypto.randomBytes(6).toString("hex")}`;
+
+    batch.status = runAsync ? "queued" : "processing";
+    batch.jobId = jobId;
+    batch.progress = { processed: 0, total: rowsToProcess.length };
+    await batch.save();
+
+    const executeBatch = async () => {
+      let created = 0;
+      let processed = 0;
+      const runtimeErrors: Array<{ row: number; field: string; message: string }> = [];
+      const college = ctx?.collegeId ? await CollegeModel.findById(ctx.collegeId).lean() : null;
+      const collegeName = (college as { name?: string } | null)?.name || "College Attendance Portal";
+      const activationRows: Array<{ name: string; email: string; rollNo: string; department: string; code: string }> = [];
+
+      if (batch.status === "queued") {
+        batch.status = "processing";
+        await batch.save();
+      }
+
+      for (const row of rowsToProcess) {
+        try {
+          const isTeacher = batch.type === "teachers";
+          const user = await User.create({
+            collegeId: ctx?.collegeId,
+            importBatchId: batch._id,
+            departmentId: isTeacher ? row.departmentId || batch.departmentId || ctx?.departmentId : undefined,
+            name: row.name,
+            email: row.email,
+            rollNo: isTeacher ? undefined : row.rollNo || undefined,
+            branch: row.branch || undefined,
+            batch: isTeacher ? undefined : row.batch || undefined,
+            semester: isTeacher ? undefined : row.semester || undefined,
+            password: null,
+            role: isTeacher ? "teacher" : "student",
+            status: "invited",
+            active: false,
+            mustChangePassword: false,
+            emailVerified: false,
+          });
+
+          const code = generateActivationCode();
+          await AuthTokenModel.create({
+            userId: user._id,
+            collegeId: ctx?.collegeId || null,
+            email: user.email,
+            type: "activation",
+            tokenHash: crypto.createHash("sha256").update(normalizeActivationCode(code)).digest("hex"),
+            expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+          });
+          activationRows.push({
+            name: String(row.name || ""),
+            email: String(user.email),
+            rollNo: String(row.rollNo || ""),
+            department: String(row.branch || ""),
+            code,
+          });
+          await queueEmail({
+            to: user.email,
+            subject: `${collegeName} — Activate your account`,
+            html: buildActivationEmailHtml({
+              name: String(row.name || ""),
+              collegeName,
+              code,
+              expiresDays: 7,
+            }),
+            collegeId: ctx?.collegeId || null,
+            recipientId: String(user._id),
+            type: "system",
+          });
+          created++;
+        } catch (e) {
+          runtimeErrors.push({
+            row: Number(row.row || 0),
+            field: "email",
+            message: e instanceof Error ? e.message : "Insert failed",
+          });
+        }
+        processed++;
+        if (runAsync && processed % 50 === 0) {
+          await ImportBatchModel.updateOne({ _id: batch._id }, { $set: { "progress.processed": processed } }).catch(() => {});
+        }
+      }
+
+      batch.status = "completed";
+      batch.progress = { processed, total: rowsToProcess.length };
+      batch.counts.created = created;
+      batch.counts.failed = (batch.counts.failed || 0) + runtimeErrors.length;
+      batch.rowErrors.push(...runtimeErrors);
+      batch.validRowsPreview = [];
+      await batch.save();
+
+      await recordAudit({
+        action: "import.commit",
+        entityType: "ImportBatch",
+        entityId: String(batch._id),
+        newValue: {
+          type: batch.type,
+          departmentId: batch.departmentId ? String(batch.departmentId) : null,
+          ...batch.counts,
+          activationCodesIssued: activationRows.length,
+          async: runAsync,
+        },
+      });
+      return activationRows;
+    };
+
+    if (runAsync) {
+      setImmediate(() => {
+        if (ctx) {
+          runWithContext(ctx, () => {
+            executeBatch().catch(async () => {
+              await ImportBatchModel.updateOne({ _id: batch._id }, { $set: { status: "failed" } }).catch(() => {});
+            });
+          });
+        }
+      });
+      return res.status(202).json({
+        data: batch,
+        statusUrl: `/api/v1/imports/${String(batch._id)}/status`,
+        message: "Large import queued in background. Poll statusUrl for progress.",
+      });
+    }
+
+    const activationRows = await executeBatch();
+    // Return one-time activation codes so HOD/admin can print/hand out even without email
+    res.json({ data: batch, activationCodes: activationRows });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// One-click rollback of an entire import batch (HOD strictly scoped to own dept teachers)
 router.post("/:id/rollback", authorizePermission("imports", "manage"), validate({ params: idParam }), async (req, res, next) => {
   try {
     const ctx = getContext();
     const batch = await ImportBatchModel.findById(req.params.id);
     if (!batch) return next(notFound("Import batch not found"));
+    if (ctx?.role === "hod") {
+      if (batch.type !== "teachers" || !ctx.departmentId || String(batch.departmentId) !== String(ctx.departmentId)) {
+        return next(forbidden("You can only roll back teacher imports for your own department"));
+      }
+    }
     if (batch.status !== "completed") return next(badRequest("Only completed import batches can be rolled back"));
 
     const result = await User.updateMany(
@@ -285,6 +562,71 @@ router.post("/:id/rollback", authorizePermission("imports", "manage"), validate(
     });
 
     res.json({ data: { message: `Rolled back ${result.modifiedCount} users`, batch } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Regenerate & download a fresh printable/Excel activation sheet for invited users of a batch
+router.get("/:id/activation-sheet.xlsx", authorizePermission("imports", "read"), validate({ params: idParam }), async (req, res, next) => {
+  try {
+    const ctx = getContext();
+    const batch = await ImportBatchModel.findById(req.params.id).lean();
+    if (!batch) return next(notFound("Import batch not found"));
+    const b = batch as unknown as { type?: string; departmentId?: unknown };
+
+    if (ctx?.role === "hod") {
+      if (b.type !== "teachers" || !ctx.departmentId || String(b.departmentId) !== String(ctx.departmentId)) {
+        return next(forbidden("You can only download activation sheets for your department's teacher imports"));
+      }
+    } else if (ctx?.role !== "college_admin") {
+      return next(forbidden("Not allowed"));
+    }
+
+    const invitedUsers = await User.find({
+      collegeId: ctx?.collegeId,
+      importBatchId: req.params.id,
+      status: "invited",
+      deletedAt: null,
+    })
+      .select("_id name email rollNo branch")
+      .lean();
+
+    const rows: Array<Record<string, unknown>> = [];
+    for (const u of invitedUsers as Array<{ _id: unknown; name: string; email: string; rollNo?: string; branch?: string }>) {
+      await AuthTokenModel.updateMany(
+        { email: u.email, type: "activation", usedAt: null },
+        { $set: { usedAt: new Date() } }
+      );
+      const code = generateActivationCode();
+      await AuthTokenModel.create({
+        userId: u._id,
+        collegeId: ctx?.collegeId || null,
+        email: u.email,
+        type: "activation",
+        tokenHash: crypto.createHash("sha256").update(normalizeActivationCode(code)).digest("hex"),
+        expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      });
+      rows.push({
+        Name: u.name,
+        Email: u.email,
+        DepartmentOrRoll: u.rollNo || u.branch || "",
+        ActivationCode: code,
+        ExpiresIn: "7 days (one-time use)",
+      });
+    }
+
+    const buf = await buildXlsxFromObjects(rows, "ActivationCodes");
+    await recordAudit({
+      action: "import.activation_sheet_export",
+      entityType: "ImportBatch",
+      entityId: String(req.params.id),
+      newValue: { issuedCount: rows.length },
+    });
+
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    res.setHeader("Content-Disposition", `attachment; filename="activation-sheet-${req.params.id}.xlsx"`);
+    res.send(buf);
   } catch (err) {
     next(err);
   }

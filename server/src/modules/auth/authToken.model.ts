@@ -1,6 +1,6 @@
 import mongoose, { type Document, type Types } from "mongoose";
 
-export type AuthTokenType = "invite" | "otp_verify" | "password_reset" | "claim";
+export type AuthTokenType = "invite" | "otp_verify" | "password_reset" | "claim" | "activation";
 
 export interface IAuthToken extends Document {
   userId?: Types.ObjectId | null;
@@ -26,7 +26,7 @@ const authTokenSchema = new mongoose.Schema<IAuthToken>(
     name: { type: String },
     type: {
       type: String,
-      enum: ["invite", "otp_verify", "password_reset", "claim"],
+      enum: ["invite", "otp_verify", "password_reset", "claim", "activation"],
       required: true,
     },
     tokenHash: { type: String, required: true, unique: true },

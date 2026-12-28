@@ -25,6 +25,12 @@ const SENSITIVE_KEYS = new Set([
   "adminKey",
   "teacherCode",
   "otp",
+  "activationCode",
+  "totpCode",
+  "totpSecret",
+  "totpSecretEncrypted",
+  "totpPendingSecretEncrypted",
+  "tempPassword",
 ]);
 
 export function sanitizeAuditValue(

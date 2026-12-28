@@ -1,5 +1,5 @@
 const CACHE_NAME = "college-attendance-v1";
-const STATIC_ASSETS = ["/", "/index.html", "/manifest.webmanifest"];
+const STATIC_ASSETS = ["/", "/index.html", "/college-logo.jpg", "/manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

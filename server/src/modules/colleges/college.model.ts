@@ -30,6 +30,13 @@ const collegeSettingsSubSchema = new mongoose.Schema<CollegeSettings>(
     emailSenderName: { type: String, default: "College Attendance" },
     timezone: { type: String, default: DEFAULT_COLLEGE_SETTINGS.timezone },
     allowedDomains: { type: [String], default: [] },
+    idleTimeoutMinutes: { type: Number, default: DEFAULT_COLLEGE_SETTINGS.idleTimeoutMinutes, min: 0, max: 1440 },
+    totpRequiredForAdmins: { type: Boolean, default: DEFAULT_COLLEGE_SETTINGS.totpRequiredForAdmins },
+    recycleBinRetentionDays: { type: Number, default: DEFAULT_COLLEGE_SETTINGS.recycleBinRetentionDays, min: 1, max: 365 },
+    alumniAccessDays: { type: Number, default: DEFAULT_COLLEGE_SETTINGS.alumniAccessDays, min: 0, max: 3650 },
+    rolloverUndoWindowHours: { type: Number, default: DEFAULT_COLLEGE_SETTINGS.rolloverUndoWindowHours, min: 1, max: 720 },
+    alertThresholds: { type: [Number], default: [...DEFAULT_COLLEGE_SETTINGS.alertThresholds] },
+    pauseAttendanceOnExams: { type: Boolean, default: DEFAULT_COLLEGE_SETTINGS.pauseAttendanceOnExams },
   },
   { _id: false }
 );

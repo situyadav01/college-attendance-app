@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
+import { CalendarClock, Clock, Download, ShieldAlert } from "lucide-react";
 import Layout from "../components/Layout";
 import TimetableGrid from "../components/TimetableGrid";
 import { StudentHistoryTab, StudentRequestsTab } from "../components/student/StudentRequestsView";
 import { useAuth } from "../context/AuthContext";
 import api from "../api/axios";
+import { downloadFile } from "../utils/download";
 import { MIN_ATTENDANCE, errMsg, todayName } from "../utils/constants";
+import { Alert } from "../components/ui/Alert";
+import { AttendanceBadge, ProgressRing } from "../components/ui/Attendance";
+import { Button } from "../components/ui/Button";
+import { EmptyState, StatusBadge } from "../components/ui/primitives";
 
 const TABS = ["Attendance", "History", "My Requests", "Timetable"];
 
@@ -16,30 +22,47 @@ function advice(r) {
     const canMiss = Math.floor((4 * a - 3 * h) / 3);
     return canMiss > 0 ? `You can miss ${canMiss} more class${canMiss > 1 ? "es" : ""}` : "Do not miss the next class";
   }
-  return `Attend next ${3 * h - 4 * a} classes in a row to reach 75%`;
+  return `Attend next ${3 * h - 4 * a} classes in a row to reach ${MIN_ATTENDANCE}%`;
 }
 
 export default function StudentDashboard() {
   const { user } = useAuth();
   const [tab, setTab] = useState(TABS[0]);
   const [month, setMonth] = useState("");
+  const [semChoices, setSemChoices] = useState([]);
+  const [selectedSem, setSelectedSem] = useState("");
+  const [isFrozen, setIsFrozen] = useState(false);
   const [att, setAtt] = useState(null);
   const [entries, setEntries] = useState([]);
   const [msg, setMsg] = useState("");
 
+  useEffect(() => {
+    api
+      .get("/attendance/semesters/me")
+      .then((r) => setSemChoices(r.data?.data || []))
+      .catch(() => {});
+  }, []);
+
   const loadAttendance = useCallback(async () => {
     try {
-      // Prefer v2 materialized summary when viewing whole semester (updates immediately after correction approvals)
+      // Prefer v2 materialized summary / frozen snapshot when viewing semester view
       if (!month) {
-        const v2 = await api.get("/attendance/summary/me");
+        const params = {};
+        if (selectedSem) {
+          const [academicSessionId, semesterNumber] = selectedSem.split(":");
+          params.academicSessionId = academicSessionId;
+          params.semesterNumber = semesterNumber;
+        }
+        const v2 = await api.get("/attendance/summary/me", { params });
         const v2Data = v2.data?.data;
         if (v2Data && Array.isArray(v2Data.rows) && v2Data.rows.length > 0) {
+          setIsFrozen(Boolean(v2Data.isFrozen));
           setAtt({
             rows: v2Data.rows.map((r) => ({
               subjectId: r.offeringId?._id || r._id,
               name: r.offeringId?.name || "Subject",
               code: r.offeringId?.code || "-",
-              teacher: "-",
+              teacher: r.teacherName || "-",
               held: r.held,
               attended: r.countedAttended,
               percentage: r.percentage,
@@ -54,81 +77,203 @@ export default function StudentDashboard() {
           return;
         }
       }
-      const r = await api.get("/student/attendance", { params: month ? { month } : {} });
+      setIsFrozen(false);
+      const r = await api.get("/campus/student/attendance", { params: month ? { month } : {} });
       setAtt(r.data);
     } catch (e) {
       setMsg(errMsg(e));
     }
-  }, [month]);
+  }, [month, selectedSem]);
 
   useEffect(() => {
     loadAttendance();
   }, [loadAttendance]);
 
   useEffect(() => {
-    api.get("/student/timetable").then((r) => setEntries(r.data)).catch((e) => setMsg(errMsg(e)));
+    api.get("/campus/student/timetable").then((r) => setEntries(r.data)).catch((e) => setMsg(errMsg(e)));
   }, []);
 
   const todays = entries.filter((e) => e.day === todayName()).sort((a, b) => a.period - b.period);
   const low = att ? att.rows.filter((r) => r.held && r.percentage < MIN_ATTENDANCE) : [];
 
   return (
-    <Layout title="Student Panel" tabs={TABS} tab={tab} setTab={setTab}>
-      <div className="profile">
-        <b>{user.name}</b> | Roll: {user.rollNo || "-"} | {user.branch || "-"} | Batch {user.batch || "-"} | <b>Semester {user.semester || "-"}</b>
+    <Layout
+      title={user.isReadOnly ? "Alumni Portal (Read-Only)" : "Student Panel"}
+      description="Track subject-wise attendance, inspect past semesters, download PDF statements, and check your timetable."
+      tabs={TABS}
+      tab={tab}
+      setTab={setTab}
+    >
+      <div className="mb-4 rounded-xl border border-border bg-surface px-4 py-3 shadow-xs flex flex-wrap items-center justify-between gap-2 text-sm">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <b className="text-fg">{user.name}</b>
+          <span className="text-fg-muted tabular-nums">Roll: {user.rollNo || "-"}</span>
+          <span className="text-fg-muted">{user.branch || "-"}</span>
+          <span className="text-fg-muted">Batch {user.batch || "-"}</span>
+          <StatusBadge label={`Semester ${user.semester || "-"}`} tone={user.isReadOnly ? "warning" : "default"} />
+          {isFrozen && <StatusBadge label="Frozen snapshot" tone="neutral" />}
+        </div>
       </div>
-      {msg && <p className="error">{msg}</p>}
+
+      {msg && <Alert tone="danger" className="mb-4" onDismiss={() => setMsg("")}>{msg}</Alert>}
 
       {tab === "Attendance" && att && (
-        <div>
+        <div className="flex flex-col gap-5">
           {low.length > 0 && (
-            <div className="alert">
-              Low attendance in: <b>{low.map((r) => r.code).join(", ")}</b>. You need at least {MIN_ATTENDANCE}% in every subject.
-            </div>
+            <Alert tone="danger">
+              <span className="inline-flex items-center gap-2 flex-wrap">
+                <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
+                Low attendance in: <b>{low.map((r) => r.code).join(", ")}</b>. Minimum {MIN_ATTENDANCE}% required in every subject.
+              </span>
+            </Alert>
           )}
 
-          <div className="cards">
-            <div className={`card ${att.overall.held && att.overall.percentage < MIN_ATTENDANCE ? "low-card" : ""}`}>
-              <h1>{att.overall.held ? `${att.overall.percentage}%` : "-"}</h1>
-              <p>Overall ({att.overall.attended}/{att.overall.held} classes)</p>
+          {/* Keep .cards .card h1 classes intact for approvals-flow.spec.ts */}
+          <div className="cards grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="card rounded-xl border border-border bg-surface p-5 shadow-xs flex items-center gap-4">
+              <ProgressRing value={att.overall.held ? att.overall.percentage : 0} size={76} strokeWidth={7} label="Overall attendance" />
+              <div>
+                <h1 className="m-0 text-3xl font-bold text-fg tabular-nums leading-tight">
+                  {att.overall.held ? `${att.overall.percentage}%` : "-"}
+                </h1>
+                <p className="m-0 mt-1 text-sm text-fg-muted tabular-nums">
+                  Overall ({att.overall.attended}/{att.overall.held} classes)
+                </p>
+              </div>
             </div>
-            <div className="card">
-              <h1>{todays.length}</h1>
-              <p>Classes today ({todayName()})</p>
+            <div className="card rounded-xl border border-border bg-surface p-5 shadow-xs flex items-center gap-4">
+              <span className="h-12 w-12 rounded-xl bg-primary-soft text-primary inline-grid place-items-center shrink-0">
+                <Clock className="h-6 w-6" aria-hidden="true" />
+              </span>
+              <div>
+                <h1 className="m-0 text-3xl font-bold text-fg tabular-nums leading-tight">{todays.length}</h1>
+                <p className="m-0 mt-1 text-sm text-fg-muted">Classes today ({todayName()})</p>
+              </div>
             </div>
           </div>
 
           {todays.length > 0 && (
-            <div className="panel">
-              <b>Today:</b> {todays.map((e) => `P${e.period} ${e.subject.code}${e.startTime ? ` (${e.startTime})` : ""}`).join("  |  ")}
+            <div className="rounded-xl border border-border bg-surface p-4 shadow-xs flex flex-wrap items-center gap-2 text-sm">
+              <b className="text-fg mr-1">Today:</b>
+              {todays.map((e) => (
+                <span key={e._id} className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-subtle px-3 py-1 text-xs font-medium text-fg">
+                  <span className="text-primary font-semibold tabular-nums">P{e.period}</span>
+                  <span>{e.subject.code}</span>
+                  {e.startTime && <span className="text-fg-muted tabular-nums">{e.startTime}</span>}
+                </span>
+              ))}
             </div>
           )}
 
-          <div className="row">
-            <label>View: </label>
-            <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} />
-            {month ? <button className="btn-outline" onClick={() => setMonth("")}>Whole semester</button> : <span className="muted">Whole semester</span>}
+          {/* Filters & PDF statement */}
+          <div className="rounded-xl border border-border bg-surface p-4 shadow-xs flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3">
+              {semChoices.length > 0 && !month && (
+                <div className="flex items-center gap-2">
+                  <label htmlFor="stu-sem-select" className="text-xs font-semibold text-fg-secondary">Semester</label>
+                  <select
+                    id="stu-sem-select"
+                    className="h-9 rounded-md border border-border-strong bg-surface px-2.5 text-sm text-fg"
+                    value={selectedSem}
+                    onChange={(e) => setSelectedSem(e.target.value)}
+                  >
+                    <option value="">Current semester</option>
+                    {semChoices.map((sc) => (
+                      <option key={`${sc.academicSessionId}:${sc.semesterNumber}`} value={`${sc.academicSessionId}:${sc.semesterNumber}`}>
+                        Sem {sc.semesterNumber} · {sc.sessionLabel}{sc.isFrozen ? " (Frozen)" : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              <div className="flex items-center gap-2">
+                <label htmlFor="stu-mo-select" className="text-xs font-semibold text-fg-secondary">Month</label>
+                <input
+                  id="stu-mo-select"
+                  type="month"
+                  className="h-9 rounded-md border border-border-strong bg-surface px-2.5 text-sm text-fg"
+                  value={month}
+                  onChange={(e) => setMonth(e.target.value)}
+                />
+              </div>
+              {month ? (
+                <Button type="button" variant="outline" size="sm" onClick={() => setMonth("")}>
+                  Whole semester
+                </Button>
+              ) : (
+                <span className="text-xs text-fg-muted">{isFrozen ? "Frozen snapshot (past semester)" : "Whole semester"}</span>
+              )}
+            </div>
+
+            {!month && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  const params = { format: "pdf" };
+                  if (selectedSem) {
+                    const [academicSessionId, semesterNumber] = selectedSem.split(":");
+                    params.academicSessionId = academicSessionId;
+                    params.semesterNumber = semesterNumber;
+                  }
+                  downloadFile("/reports/student-statement/me", params, "attendance-statement.pdf").catch((e) => setMsg(errMsg(e)));
+                }}
+              >
+                <Download className="h-4 w-4" aria-hidden="true" />
+                Download Statement (PDF)
+              </Button>
+            )}
           </div>
 
-          <div className="scroll">
-            <table>
-              <thead><tr><th>Subject</th><th>Teacher</th><th>Held</th><th>Attended</th><th>Attendance</th><th>What to do</th></tr></thead>
-              <tbody>
+          {/* Subject-wise Breakdown: cards on mobile, table on desktop */}
+          {att.rows.length === 0 ? (
+            <EmptyState
+              icon={<CalendarClock className="h-5 w-5" />}
+              title="No subjects added for your semester yet"
+              description="Once your department assigns subjects and marks classes, your progress rings will appear here."
+            />
+          ) : (
+            <>
+              <div className="grid grid-cols-1 gap-3 md:hidden">
                 {att.rows.map((r) => (
-                  <tr key={r.subjectId}>
-                    <td>{r.name} <small className="muted">({r.code})</small></td>
-                    <td>{r.teacher}</td><td>{r.held}</td><td>{r.attended}</td>
-                    <td>
-                      <div className="bar"><div className={r.held && r.percentage < MIN_ATTENDANCE ? "fill low-fill" : "fill"} style={{ width: `${r.percentage}%` }} /></div>
-                      <b className={r.held && r.percentage < MIN_ATTENDANCE ? "low" : "ok"}>{r.held ? `${r.percentage}%` : "-"}</b>
-                    </td>
-                    <td><small>{month ? "" : (r.adviceText || advice(r))}</small></td>
-                  </tr>
+                  <div key={r.subjectId} className="rounded-xl border border-border bg-surface p-4 shadow-xs flex items-center gap-3.5">
+                    <ProgressRing value={r.held ? r.percentage : 0} size={56} strokeWidth={6} label={r.name} />
+                    <div className="min-w-0 flex-1">
+                      <div className="font-semibold text-sm text-fg truncate">{r.name}</div>
+                      <div className="text-xs text-fg-muted">{r.code} · {r.attended}/{r.held} held</div>
+                      <div className="mt-1 text-xs text-fg-secondary">{month ? "" : r.adviceText || advice(r)}</div>
+                    </div>
+                  </div>
                 ))}
-              </tbody>
-            </table>
-            {!att.rows.length && <p className="muted pad">No subjects added for your semester yet.</p>}
-          </div>
+              </div>
+
+              <div className="hidden md:block rounded-xl border border-border bg-surface shadow-xs overflow-hidden">
+                <div className="scroll">
+                  <table>
+                    <thead>
+                      <tr><th>Subject</th><th>Teacher</th><th>Held</th><th>Attended</th><th>Attendance</th><th>What to do</th></tr>
+                    </thead>
+                    <tbody>
+                      {att.rows.map((r) => (
+                        <tr key={r.subjectId}>
+                          <td>
+                            <span className="font-medium text-fg">{r.name}</span>{" "}
+                            <span className="text-xs text-fg-muted">({r.code})</span>
+                          </td>
+                          <td>{r.teacher}</td>
+                          <td className="tabular-nums">{r.held}</td>
+                          <td className="tabular-nums">{r.attended}</td>
+                          <td>{r.held ? <AttendanceBadge percentage={r.percentage} /> : <span className="text-fg-muted">-</span>}</td>
+                          <td className="text-xs text-fg-secondary">{month ? "-" : r.adviceText || advice(r)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </>
+          )}
         </div>
       )}
 
@@ -136,8 +281,8 @@ export default function StudentDashboard() {
       {tab === "My Requests" && <StudentRequestsTab />}
 
       {tab === "Timetable" && (
-        <div>
-          <h3>Semester {user.semester} timetable</h3>
+        <div className="rounded-xl border border-border bg-surface p-4 sm:p-5 shadow-xs flex flex-col gap-3">
+          <h3 className="m-0 text-base font-semibold text-fg">Semester {user.semester} timetable</h3>
           <TimetableGrid entries={entries} />
         </div>
       )}

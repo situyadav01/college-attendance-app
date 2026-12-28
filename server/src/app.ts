@@ -14,10 +14,6 @@ import { createApiRateLimiter, createAuthRateLimiter } from "./core/middleware/r
 import { errorHandler, notFoundHandler } from "./core/middleware/errorHandler";
 import { openApiSpec } from "./docs/openapi";
 
-import authRoutes from "../routes/authRoutes";
-import adminRoutes from "../routes/adminRoutes";
-import teacherRoutes from "../routes/teacherRoutes";
-import studentRoutes from "../routes/studentRoutes";
 import authV2Routes from "./modules/auth/auth.routes";
 import setupRoutes from "./modules/setup/setup.routes";
 import collegeRoutes from "./modules/colleges/college.routes";
@@ -29,12 +25,14 @@ import attendanceRoutes from "./modules/attendance/attendance.routes";
 import importsRoutes from "./modules/imports/imports.routes";
 import notificationsRoutes from "./modules/notifications/notifications.routes";
 import reportsRoutes from "./modules/reports/reports.routes";
+import campusRoutes from "./modules/campus/campus.routes";
+import staffRoutes from "./modules/staff/staff.routes";
+import lifecycleRoutes from "./modules/lifecycle/lifecycle.routes";
 
 function createCorsOptions(allowedOrigins: string[]): cors.CorsOptions {
   const allowSet = new Set(allowedOrigins);
   return {
     origin(origin, callback) {
-      // Allow same-origin / server-to-server / curl requests with no Origin header
       if (!origin) return callback(null, true);
       if (allowSet.has(origin)) return callback(null, true);
       return callback(new Error("Origin not allowed by CORS"));
@@ -46,32 +44,13 @@ function createCorsOptions(allowedOrigins: string[]): cors.CorsOptions {
   };
 }
 
-function buildFeatureRouter(authLimiter: express.RequestHandler, isV1 = true): express.Router {
-  const router = express.Router();
-  if (isV1) {
-    // v2 single-college modular API (retaining internal collegeId scoping)
-    router.use("/setup", setupRoutes);
-    router.use("/auth/v2", authLimiter, authV2Routes);
-    router.use("/colleges", collegeRoutes);
-    router.use("/academics", academicsRoutes);
-    router.use("/users", usersRoutes);
-    router.use("/timetable", timetableRoutes);
-    router.use("/attendance", attendanceRoutes);
-    router.use("/imports", importsRoutes);
-    router.use("/notifications", notificationsRoutes);
-    router.use("/reports", reportsRoutes);
-    router.use("/audit", auditRoutes);
-  }
-  router.use("/auth", authLimiter, authRoutes);
-  router.use("/admin", adminRoutes);
-  router.use("/teacher", teacherRoutes);
-  router.use("/student", studentRoutes);
-  return router;
-}
-
 export function createApp(env: Env): express.Express {
   const app = express();
   app.disable("x-powered-by");
+
+  if (env.TRUST_PROXY > 0) {
+    app.set("trust proxy", env.TRUST_PROXY);
+  }
 
   app.use(requestIdMiddleware);
   app.use(
@@ -109,16 +88,12 @@ export function createApp(env: Env): express.Express {
   app.use(express.json({ limit: "1mb" }) as unknown as express.RequestHandler);
   app.use(express.urlencoded({ extended: true, limit: "1mb" }) as unknown as express.RequestHandler);
   app.use(cookieParser());
-  app.use(
-    mongoSanitize({
-      replaceWith: "_",
-    })
-  );
+  app.use(mongoSanitize({ replaceWith: "_" }));
 
   const apiLimiter = createApiRateLimiter(env.RATE_LIMIT_MAX);
   const authLimiter = createAuthRateLimiter(env.AUTH_RATE_LIMIT_MAX);
 
-  // Health & readiness probes (unauthenticated, un-rate-limited for orchestrators)
+  // Health & readiness probes
   app.get("/health", (_req, res) => {
     res.json({
       status: "ok",
@@ -133,31 +108,35 @@ export function createApp(env: Env): express.Express {
     const dbReady = isDbReady();
     res.status(dbReady ? 200 : 503).json({
       status: dbReady ? "ready" : "not_ready",
-      checks: {
-        database: dbReady ? "up" : "down",
-      },
+      checks: { database: dbReady ? "up" : "down" },
       timestamp: new Date().toISOString(),
     });
   });
 
-  // OpenAPI docs
-  app.get("/api/v1/docs.json", (_req, res) => res.json(openApiSpec));
-  app.use("/api/v1/docs", swaggerUi.serve, swaggerUi.setup(openApiSpec));
+  // Protect Swagger API docs in production (enable only via ENABLE_API_DOCS=true or non-prod)
+  if (env.NODE_ENV !== "production" || env.ENABLE_API_DOCS) {
+    app.get("/api/v1/docs.json", (_req, res) => res.json(openApiSpec));
+    app.use("/api/v1/docs", swaggerUi.serve, swaggerUi.setup(openApiSpec));
+  }
 
-  // Primary versioned API
-  app.use("/api/v1", apiLimiter, buildFeatureRouter(authLimiter, true));
+  // Versioned v1 API ONLY — all legacy /api/*, /auth/*, /admin/*, /teacher/*, /student/* removed
+  const v1 = express.Router();
+  v1.use("/setup", setupRoutes);
+  v1.use("/auth/v2", authLimiter, authV2Routes);
+  v1.use("/colleges", collegeRoutes);
+  v1.use("/academics", academicsRoutes);
+  v1.use("/users", usersRoutes);
+  v1.use("/timetable", timetableRoutes);
+  v1.use("/attendance", attendanceRoutes);
+  v1.use("/imports", importsRoutes);
+  v1.use("/notifications", notificationsRoutes);
+  v1.use("/reports", reportsRoutes);
+  v1.use("/audit", auditRoutes);
+  v1.use("/campus", campusRoutes);
+  v1.use("/staff", staffRoutes);
+  v1.use("/lifecycle", lifecycleRoutes);
 
-  // Temporary legacy aliases (deprecated — removed by end of Phase 6)
-  app.use(
-    "/api",
-    apiLimiter,
-    (_req, res, next) => {
-      res.setHeader("Deprecation", "true");
-      res.setHeader("Sunset", "Phase-6");
-      next();
-    },
-    buildFeatureRouter(authLimiter, false)
-  );
+  app.use("/api/v1", apiLimiter, v1);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

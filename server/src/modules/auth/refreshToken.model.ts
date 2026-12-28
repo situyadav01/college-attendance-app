@@ -8,6 +8,8 @@ export interface IRefreshToken extends Document {
   revokedAt: Date | null;
   replacedByHash?: string | null;
   userAgent?: string;
+  deviceLabel?: string;
+  lastUsedAt?: Date;
   ip?: string;
   createdAt: Date;
 }
@@ -21,6 +23,8 @@ const refreshTokenSchema = new mongoose.Schema<IRefreshToken>(
     revokedAt: { type: Date, default: null },
     replacedByHash: { type: String, default: null },
     userAgent: { type: String },
+    deviceLabel: { type: String, default: "Unknown device" },
+    lastUsedAt: { type: Date, default: Date.now },
     ip: { type: String },
   },
   { timestamps: { createdAt: true, updatedAt: false } }

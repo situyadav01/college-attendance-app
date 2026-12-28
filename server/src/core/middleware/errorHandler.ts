@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from "express";
 import { ZodError } from "zod";
 import { ERROR_CODES } from "@attendance/shared";
 import { AppError } from "../errors";
+import { reportError } from "../errorReporter";
 import { logger } from "../logger";
 
 interface MongoLikeError extends Error {
@@ -114,6 +115,10 @@ export function errorHandler(
     },
     "Unhandled request error"
   );
+
+  if (status >= 500) {
+    reportError(err, { requestId, status, userId: req.user?._id });
+  }
 
   res.status(status).json({
     code: status >= 500 ? ERROR_CODES.INTERNAL_ERROR : ERROR_CODES.BAD_REQUEST,

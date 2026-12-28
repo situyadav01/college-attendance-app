@@ -1,11 +1,13 @@
 import { calcAttendancePct } from "@attendance/shared";
-import { badRequest, forbidden, notFound } from "../../core/errors";
+import { badRequest, conflict, forbidden, notFound } from "../../core/errors";
 import { getContext } from "../../core/context";
 import { CollegeModel } from "../colleges/college.model";
 import { AcademicSessionModel, EnrollmentModel, SubjectOfferingModel } from "../academics/models";
-import { CalendarEventModel } from "../timetable/models";
+import { CalendarEventModel, SubstituteAssignmentModel, TimetableSlotModel } from "../timetable/models";
 import { recordAudit } from "../audit/audit.service";
-import { AttendanceSessionModel, AttendanceSummaryModel } from "./models";
+import { AttendanceSessionModel, AttendanceSummaryModel, CondonationAdjustmentModel } from "./models";
+
+const User = require("../../../models/User");
 
 export interface AttendanceRecordInput {
   studentId: string;
@@ -48,6 +50,7 @@ export function assertAttendanceDateRules(opts: {
   todayIso: string;
   editWindowDays: number;
   isHoliday: boolean;
+  isExamDay?: boolean;
   semesterClosed: boolean;
   allowBypassWindow?: boolean;
 }): void {
@@ -59,6 +62,9 @@ export function assertAttendanceDateRules(opts: {
   }
   if (opts.isHoliday) {
     throw badRequest("Attendance cannot be marked on a college holiday");
+  }
+  if (opts.isExamDay) {
+    throw badRequest("Attendance is paused during scheduled exam days");
   }
   if (!opts.allowBypassWindow) {
     const ageDays = daysBetweenIso(opts.date, opts.todayIso);
@@ -75,14 +81,42 @@ export async function recomputeOfferingSummaries(
   academicSessionId: string,
   leaveCountsAsPresent: boolean
 ): Promise<{ updated: number }> {
-  const sessions = await AttendanceSessionModel.find({
-    offeringId,
-    deletedAt: null,
-    status: { $ne: "deleted" },
-    $or: [{ isExtraClass: false }, { extraClassStatus: "approved" }],
-  })
-    .select("date records")
-    .lean();
+  const [sessions, enrollments, condonations] = await Promise.all([
+    AttendanceSessionModel.find({
+      offeringId,
+      deletedAt: null,
+      status: { $nin: ["deleted", "cancelled"] },
+      flaggedHoliday: { $ne: true },
+      $or: [{ isExtraClass: false }, { extraClassStatus: "approved" }],
+    })
+      .select("date records")
+      .lean(),
+    EnrollmentModel.find({ offeringId, deletedAt: null })
+      .select("studentId startDate endDate")
+      .lean(),
+    CondonationAdjustmentModel.find({ offeringId })
+      .select("studentId addedPresentCount")
+      .lean(),
+  ]);
+
+  // C8: Approved condonation adjustments added per student (capped at held)
+  const condonationMap = new Map<string, number>();
+  for (const c of condonations || []) {
+    const cr = c as unknown as { studentId: unknown; addedPresentCount?: number };
+    const sid = String(cr.studentId);
+    condonationMap.set(sid, (condonationMap.get(sid) || 0) + Number(cr.addedPresentCount || 0));
+  }
+
+  // C1 / C2: Count classes only within each student's explicit enrollment start/end date window
+  // (never use default enrolledAt timestamp, which can be later than migrated/seeded sessions)
+  const windowMap = new Map<string, { startIso: string | null; endIso: string | null }>();
+  for (const e of enrollments) {
+    const en = e as unknown as { studentId: unknown; startDate?: string | null; endDate?: string | null };
+    windowMap.set(String(en.studentId), {
+      startIso: en.startDate || null,
+      endIso: en.endDate || null,
+    });
+  }
 
   const stats = new Map<
     string,
@@ -90,9 +124,13 @@ export async function recomputeOfferingSummaries(
   >();
 
   for (const s of sessions) {
-    const sDate = (s as { date: string }).date;
-    for (const r of (s as { records: Array<{ studentId: unknown; status: string }> }).records || []) {
+    const sRow = s as unknown as { date: string; records?: Array<{ studentId: unknown; status: string }> };
+    const sDate = sRow.date;
+    for (const r of sRow.records || []) {
       const sid = String(r.studentId);
+      const win = windowMap.get(sid);
+      if (win?.startIso && sDate < win.startIso) continue;
+      if (win?.endIso && sDate > win.endIso) continue;
       const cur = stats.get(sid) || { held: 0, present: 0, absent: 0, leave: 0, lastDate: null };
       cur.held += 1;
       if (r.status === "present") cur.present += 1;
@@ -105,7 +143,9 @@ export async function recomputeOfferingSummaries(
 
   const ctx = getContext();
   const ops = Array.from(stats.entries()).map(([studentId, st]) => {
-    const countedAttended = st.present + (leaveCountsAsPresent ? st.leave : 0);
+    const condonation = condonationMap.get(studentId) || 0;
+    const rawAttended = st.present + (leaveCountsAsPresent ? st.leave : 0) + condonation;
+    const countedAttended = Math.min(st.held, rawAttended);
     return {
       updateOne: {
         filter: { collegeId: ctx?.collegeId, studentId, offeringId },
@@ -142,6 +182,7 @@ export async function markAttendanceSession(input: {
   isExtraClass?: boolean;
   topic?: string;
   clientUpdatedAt?: string;
+  expectedVersion?: number;
   records: AttendanceRecordInput[];
 }) {
   const ctx = getContext();
@@ -154,41 +195,84 @@ export async function markAttendanceSession(input: {
   if (!college) throw notFound("College not found");
   if (!offering) throw notFound("Subject offering not found");
 
-  const off = offering as {
+  const off = offering as unknown as {
     _id: unknown;
     teacherId?: unknown;
+    coTeacherIds?: unknown[];
     academicSessionId: unknown;
     sectionId: unknown;
     departmentId: unknown;
   };
 
-  // Ownership check: teachers can only mark their own offering
-  if (ctx.role === "teacher" && String(off.teacherId) !== String(ctx.userId)) {
-    throw forbidden("You are not assigned to this subject offering");
+  // Block marking unassigned offerings (A2)
+  const coIds = (off.coTeacherIds || []).map((id) => String(id));
+  if (!off.teacherId && coIds.length === 0 && ctx.role === "teacher") {
+    throw forbidden("No teacher is assigned to this subject offering. Contact your HOD.");
   }
 
-  const [sessionDoc, holidayDoc] = await Promise.all([
+  // Ownership check: primary teacher, co-teacher (A8), or approved substitute for this date+slot (A3/A4)
+  if (ctx.role === "teacher" && String(off.teacherId) !== String(ctx.userId) && !coIds.includes(String(ctx.userId))) {
+    const slot = await TimetableSlotModel.findOne({
+      offeringId: off._id,
+      period: input.period,
+      active: true,
+      deletedAt: null,
+    })
+      .select("_id")
+      .lean();
+    const approvedSub = slot
+      ? await SubstituteAssignmentModel.findOne({
+          timetableSlotId: (slot as unknown as { _id: unknown })._id,
+          date: input.date,
+          substituteTeacherId: ctx.userId,
+          status: "approved",
+          deletedAt: null,
+        }).lean()
+      : null;
+    if (!approvedSub) {
+      throw forbidden("You are not assigned to this subject offering");
+    }
+  }
+
+  const [sessionDoc, blockingEventDoc] = await Promise.all([
     AcademicSessionModel.findById(off.academicSessionId).lean(),
     CalendarEventModel.findOne({
-      type: "holiday",
+      type: { $in: ["holiday", "exam"] },
       deletedAt: null,
       date: { $lte: input.date },
       $or: [{ endDate: null }, { endDate: { $gte: input.date } }],
     }).lean(),
   ]);
 
-  const settings = (college as { settings?: { editWindowDays?: number; timezone?: string; leaveCountsAsPresent?: boolean } }).settings;
+  const settings = (
+    college as unknown as {
+      settings?: {
+        editWindowDays?: number;
+        timezone?: string;
+        leaveCountsAsPresent?: boolean;
+        pauseAttendanceOnExams?: boolean;
+      };
+    }
+  ).settings;
+  // F5 / F9: Server time in Asia/Kolkata (or configured timezone) is strictly authoritative
   const todayIso = getTodayIso(settings?.timezone || "Asia/Kolkata");
-  const isHoliday = Boolean(holidayDoc && ((holidayDoc as { endDate?: string }).endDate ? (holidayDoc as { endDate: string }).endDate >= input.date : (holidayDoc as { date: string }).date === input.date));
+  const blk = blockingEventDoc as unknown as { type?: string; endDate?: string; date: string } | null;
+  const coversDate = Boolean(blk && (blk.endDate ? blk.endDate >= input.date : blk.date === input.date));
+  const isHoliday = coversDate && blk?.type === "holiday";
+  const isExamDay = coversDate && blk?.type === "exam" && settings?.pauseAttendanceOnExams !== false;
 
   assertAttendanceDateRules({
     date: input.date,
     todayIso,
     editWindowDays: settings?.editWindowDays ?? 3,
     isHoliday,
+    isExamDay,
     semesterClosed: (sessionDoc as { status?: string } | null)?.status === "closed",
     allowBypassWindow: ctx.role === "college_admin",
   });
+
+  // A6: Flag late entry when marking a past date inside the allowed edit window
+  const isLateEntry = daysBetweenIso(input.date, todayIso) > 0;
 
   // Verify every student in payload is actively enrolled in this offering
   const enrollments = await EnrollmentModel.find({
@@ -198,7 +282,7 @@ export async function markAttendanceSession(input: {
   })
     .select("studentId")
     .lean();
-  const enrolledSet = new Set(enrollments.map((e) => String((e as { studentId: unknown }).studentId)));
+  const enrolledSet = new Set(enrollments.map((e) => String((e as unknown as { studentId: unknown }).studentId)));
 
   const dedupMap = new Map<string, AttendanceRecordInput>();
   for (const r of input.records) {
@@ -224,11 +308,18 @@ export async function markAttendanceSession(input: {
     if (existing.status === "locked") {
       throw forbidden("This attendance session is locked. Submit a correction request.");
     }
+    // F1: Optimistic concurrency check prevents overwriting a concurrent teacher save
+    if (input.expectedVersion !== undefined && existing.version !== input.expectedVersion) {
+      throw conflict(
+        "Attendance was updated by another session just now. Please refresh and review before saving again."
+      );
+    }
     const oldSnap = { counts: existing.counts, version: existing.version };
     existing.records = cleanRecords as never;
     existing.counts = counts;
     existing.markedBy = ctx.userId as never;
     existing.topic = input.topic ?? existing.topic;
+    existing.isLateEntry = existing.isLateEntry || isLateEntry;
     existing.version = (existing.version || 1) + 1;
     existing.deletedAt = null;
     existing.status = "submitted";
@@ -243,29 +334,42 @@ export async function markAttendanceSession(input: {
       newValue: { counts, version: saved.version },
     });
   } else {
-    saved = await AttendanceSessionModel.create({
-      academicSessionId: off.academicSessionId,
-      offeringId: off._id,
-      sectionId: off.sectionId,
-      date: input.date,
-      period: input.period,
-      startTime: input.startTime || null,
-      endTime: input.endTime || null,
-      teacherId: off.teacherId || ctx.userId,
-      markedBy: ctx.userId,
-      isExtraClass: isExtra,
-      extraClassStatus,
-      topic: input.topic || "",
-      records: cleanRecords,
-      counts,
-      clientUpdatedAt: input.clientUpdatedAt ? new Date(input.clientUpdatedAt) : null,
-    });
+    const teacherDoc = await User.findById(off.teacherId || ctx.userId).select("name").lean();
+    const teacherNameSnapshot = (teacherDoc as { name?: string } | null)?.name || "";
+    try {
+      saved = await AttendanceSessionModel.create({
+        academicSessionId: off.academicSessionId,
+        offeringId: off._id,
+        sectionId: off.sectionId,
+        date: input.date,
+        period: input.period,
+        startTime: input.startTime || null,
+        endTime: input.endTime || null,
+        teacherId: off.teacherId || ctx.userId,
+        teacherNameSnapshot,
+        markedBy: ctx.userId,
+        isExtraClass: isExtra,
+        extraClassStatus,
+        isLateEntry,
+        topic: input.topic || "",
+        records: cleanRecords,
+        counts,
+        clientUpdatedAt: input.clientUpdatedAt ? new Date(input.clientUpdatedAt) : null,
+      });
+    } catch (err) {
+      if ((err as { code?: number }).code === 11000) {
+        throw conflict(
+          "Another teacher just saved attendance for this period. Please refresh to view the latest record."
+        );
+      }
+      throw err;
+    }
 
     await recordAudit({
       action: "attendance.session.create",
       entityType: "AttendanceSession",
       entityId: String(saved._id),
-      newValue: { date: input.date, period: input.period, counts, isExtraClass: isExtra, extraClassStatus },
+      newValue: { date: input.date, period: input.period, counts, isExtraClass: isExtra, extraClassStatus, isLateEntry },
     });
   }
 
@@ -303,14 +407,16 @@ export async function reconcileCollegeSummaries(autoFix = true) {
   let checked = 0;
 
   for (const off of offerings) {
-    const offId = String((off as { _id: unknown })._id);
+    const offRow = off as unknown as { _id: unknown; academicSessionId: unknown };
+    const offId = String(offRow._id);
     const stored = await AttendanceSummaryModel.find({ offeringId: offId }).lean();
-    const storedMap = new Map(stored.map((s) => [String((s as { studentId: unknown }).studentId), s]));
+    const storedMap = new Map(stored.map((s) => [String((s as unknown as { studentId: unknown }).studentId), s]));
 
     const sessions = await AttendanceSessionModel.find({
       offeringId: offId,
       deletedAt: null,
-      status: { $ne: "deleted" },
+      status: { $nin: ["deleted", "cancelled"] },
+      flaggedHoliday: { $ne: true },
       $or: [{ isExtraClass: false }, { extraClassStatus: "approved" }],
     })
       .select("records")
@@ -318,7 +424,7 @@ export async function reconcileCollegeSummaries(autoFix = true) {
 
     const actualMap = new Map<string, { held: number; attended: number }>();
     for (const s of sessions) {
-      for (const r of (s as { records: Array<{ studentId: unknown; status: string }> }).records || []) {
+      for (const r of (s as unknown as { records?: Array<{ studentId: unknown; status: string }> }).records || []) {
         const sid = String(r.studentId);
         const cur = actualMap.get(sid) || { held: 0, attended: 0 };
         cur.held += 1;
@@ -332,7 +438,7 @@ export async function reconcileCollegeSummaries(autoFix = true) {
     for (const [sid, act] of actualMap.entries()) {
       checked++;
       const actualPct = calcAttendancePct(act.attended, act.held);
-      const st = storedMap.get(sid) as { percentage?: number; held?: number } | undefined;
+      const st = storedMap.get(sid) as unknown as { percentage?: number; held?: number } | undefined;
       if (!st || st.held !== act.held || st.percentage !== actualPct) {
         mismatches.push({
           studentId: sid,
@@ -346,7 +452,7 @@ export async function reconcileCollegeSummaries(autoFix = true) {
     if (autoFix && mismatches.some((m) => m.offeringId === offId)) {
       await recomputeOfferingSummaries(
         offId,
-        String((off as { academicSessionId: unknown }).academicSessionId),
+        String(offRow.academicSessionId),
         leaveCountsAsPresent
       );
     }

@@ -3,7 +3,15 @@
   "short_name": "Attendance",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f4f6fb",
-  "theme_color": "#3730a3",
+  "background_color": "#f5f7fa",
+  "theme_color": "#1d4ed8",
+  "icons": [
+    {
+      "src": "/college-logo.jpg",
+      "sizes": "any",
+      "type": "image/jpeg",
+      "purpose": "any"
+    }
+  ],
   "description": "Attendance management system for engineering colleges"
 }

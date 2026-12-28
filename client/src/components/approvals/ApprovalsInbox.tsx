@@ -5,7 +5,7 @@ import { EmptyState, Skeleton, StatusBadge } from "../ui/primitives";
 import { RejectDialog } from "../ui/RejectDialog";
 import { useToast } from "../ui/Toast";
 
-type TabKey = "users" | "corrections" | "extra";
+type TabKey = "users" | "corrections" | "extra" | "leaves";
 
 interface PendingUser {
   _id: string;
@@ -46,6 +46,18 @@ interface ExtraClassItem {
   createdAt?: string;
 }
 
+interface LeaveItem {
+  _id: string;
+  studentId?: { name?: string; email?: string; rollNo?: string };
+  fromDate: string;
+  toDate: string;
+  type: "medical" | "personal" | "official";
+  reason: string;
+  status: "pending" | "approved" | "rejected";
+  reviewNote?: string;
+  createdAt?: string;
+}
+
 interface RejectTarget {
   type: TabKey;
   id: string;
@@ -60,24 +72,28 @@ export function ApprovalsInbox({ onCountsChange }: { onCountsChange?: (total: nu
   const [users, setUsers] = useState<PendingUser[]>([]);
   const [corrections, setCorrections] = useState<CorrectionItem[]>([]);
   const [extraClasses, setExtraClasses] = useState<ExtraClassItem[]>([]);
+  const [leaves, setLeaves] = useState<LeaveItem[]>([]);
   const [rejectTarget, setRejectTarget] = useState<RejectTarget | null>(null);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [uRes, cRes, eRes, cntRes] = await Promise.all([
+      const [uRes, cRes, eRes, lRes, cntRes] = await Promise.all([
         api.get("/users", { params: { status: "pending", limit: 100 } }),
         api.get("/attendance/corrections"),
         api.get("/attendance/sessions", { params: { isExtraClass: "true", limit: 100 } }),
+        api.get("/attendance/leaves"),
         api.get("/attendance/approvals/counts"),
       ]);
       setUsers(uRes.data.data || []);
       setCorrections(cRes.data.data || []);
       setExtraClasses(eRes.data.data || []);
+      setLeaves(lRes.data.data || []);
       const total =
         (cntRes.data.data?.pendingUsers || 0) +
         (cntRes.data.data?.pendingCorrections || 0) +
-        (cntRes.data.data?.pendingExtraClasses || 0);
+        (cntRes.data.data?.pendingExtraClasses || 0) +
+        (cntRes.data.data?.pendingLeaves || 0);
       onCountsChange?.(total);
     } catch (err) {
       showToast(errMsg(err as never), "error");
@@ -92,6 +108,7 @@ export function ApprovalsInbox({ onCountsChange }: { onCountsChange?: (total: nu
 
   const pendingCorrCount = corrections.filter((c) => c.status === "pending").length;
   const pendingExtraCount = extraClasses.filter((e) => e.extraClassStatus === "pending").length;
+  const pendingLeaveCount = leaves.filter((l) => l.status === "pending").length;
 
   const approveUser = async (u: PendingUser) => {
     setBusyId(u._id);
@@ -132,6 +149,19 @@ export function ApprovalsInbox({ onCountsChange }: { onCountsChange?: (total: nu
     }
   };
 
+  const approveLeave = async (l: LeaveItem) => {
+    setBusyId(l._id);
+    try {
+      await api.post(`/attendance/leaves/${l._id}/review`, { decision: "approved" });
+      showToast(`Leave approved for ${l.studentId?.name || "student"}`, "success");
+      await loadAll();
+    } catch (err) {
+      showToast(errMsg(err as never), "error");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const confirmReject = async (reason: string) => {
     if (!rejectTarget) return;
     setBusyId(rejectTarget.id);
@@ -140,6 +170,11 @@ export function ApprovalsInbox({ onCountsChange }: { onCountsChange?: (total: nu
         await api.post(`/users/${rejectTarget.id}/reject`, { reason });
       } else if (rejectTarget.type === "corrections") {
         await api.post(`/attendance/corrections/${rejectTarget.id}/review`, {
+          decision: "rejected",
+          reviewNote: reason,
+        });
+      } else if (rejectTarget.type === "leaves") {
+        await api.post(`/attendance/leaves/${rejectTarget.id}/review`, {
           decision: "rejected",
           reviewNote: reason,
         });
@@ -191,6 +226,15 @@ export function ApprovalsInbox({ onCountsChange }: { onCountsChange?: (total: nu
           onClick={() => setSubTab("extra")}
         >
           Extra-Class Requests ({pendingExtraCount})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subTab === "leaves"}
+          className={subTab === "leaves" ? "chip active" : "chip"}
+          onClick={() => setSubTab("leaves")}
+        >
+          Leave Requests ({pendingLeaveCount})
         </button>
       </div>
 
@@ -346,6 +390,61 @@ export function ApprovalsInbox({ onCountsChange }: { onCountsChange?: (total: nu
                         type: "extra",
                         id: e._id,
                         label: `${e.offeringId?.code || "extra class"} on ${e.date}`,
+                      })
+                    }
+                  >
+                    Reject
+                  </button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {!loading && subTab === "leaves" && (
+        <div className="stack">
+          {!leaves.length && (
+            <EmptyState
+              title="No leave requests"
+              description="Student medical, personal, and official leave requests will appear here."
+            />
+          )}
+          {leaves.map((l) => (
+            <div key={l._id} className="panel">
+              <div className="row" style={{ justifyContent: "space-between", marginTop: 0 }}>
+                <div>
+                  <b>{l.studentId?.name || "Student"}</b>{" "}
+                  <small className="muted">({l.studentId?.rollNo || l.studentId?.email || "-"})</small>
+                </div>
+                <StatusBadge label={l.status} tone={badgeTone(l.status)} />
+              </div>
+              <p style={{ margin: "4px 0" }}>
+                <StatusBadge label={l.type} tone="default" />{" "}
+                <b>{l.fromDate}</b> to <b>{l.toDate}</b>
+              </p>
+              <p className="muted" style={{ margin: "4px 0" }}>
+                <b>Reason:</b> {l.reason}
+              </p>
+              {l.reviewNote && (
+                <p className="msg" style={{ margin: "6px 0" }}>
+                  Reviewer note: {l.reviewNote}
+                </p>
+              )}
+              {l.status === "pending" && (
+                <div className="row">
+                  <button disabled={busyId === l._id} onClick={() => approveLeave(l)}>
+                    Approve
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-danger"
+                    disabled={busyId === l._id}
+                    onClick={() =>
+                      setRejectTarget({
+                        type: "leaves",
+                        id: l._id,
+                        label: `${l.studentId?.name || "student"} leave request`,
                       })
                     }
                   >
