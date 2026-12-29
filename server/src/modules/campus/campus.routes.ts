@@ -285,8 +285,8 @@ router.post("/admin/users", requireRoles("college_admin", "hod"), validate({ bod
         const createdDept = await DepartmentModel.create({ name: code, code, active: true });
         dept = createdDept.toObject();
       }
-      resolvedDeptId = String((dept as { _id: unknown })._id);
-      resolvedDeptCode = (dept as { code: string }).code;
+      resolvedDeptId = String((dept as unknown as { _id: unknown })._id);
+      resolvedDeptCode = (dept as unknown as { code: string }).code;
     } else if (scope) {
       if (branch) assertBranchInScope(branch, scope);
       if (department && department.trim().toLowerCase() !== scope.code.trim().toLowerCase() && department.trim().toLowerCase() !== scope.name.trim().toLowerCase()) {

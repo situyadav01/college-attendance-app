@@ -56,11 +56,13 @@ function maskEmail(email: string): string {
   return `${prefix}***@${domain}`;
 }
 
-async function resolveActiveCollege(collegeCode?: string) {
-  if (collegeCode) {
-    return CollegeModel.findOne({ code: collegeCode.toUpperCase(), status: "active", deletedAt: null }).lean();
-  }
-  return CollegeModel.findOne({ status: "active", deletedAt: null }).lean();
+async function resolveActiveCollege(
+  collegeCode?: string
+): Promise<{ _id: unknown; code: string; name: string; city?: string } | null> {
+  const doc = collegeCode
+    ? await CollegeModel.findOne({ code: collegeCode.toUpperCase(), status: "active", deletedAt: null }).lean()
+    : await CollegeModel.findOne({ status: "active", deletedAt: null }).lean();
+  return doc as unknown as { _id: unknown; code: string; name: string; city?: string } | null;
 }
 
 const activateAccountSchema = z
@@ -485,8 +487,8 @@ authCatalogRouter.get("/branches", async (req, res, next) => {
     );
     res.json({
       data: list.map((d) => ({
-        code: (d as { code: string }).code,
-        name: (d as { name: string }).name,
+        code: (d as unknown as { code: string }).code,
+        name: (d as unknown as { name: string }).name,
       })),
     });
   } catch (err) {
@@ -512,7 +514,7 @@ authCatalogRouter.get("/branch-check", async (req, res, next) => {
     if (!dept) {
       return res.json({ valid: false, message: `Branch code "${branchCode}" is not in the college's branch list.` });
     }
-    const d = dept as { code: string; name: string };
+    const d = dept as unknown as { code: string; name: string };
     res.json({ valid: true, code: d.code, name: d.name });
   } catch (err) {
     next(err);
@@ -545,7 +547,7 @@ authCatalogRouter.get("/subjects", async (req, res, next) => {
       seen.add(k);
       combined.push({ id: String(s._id), code: s.code, name: s.name, branch: s.branch, semester: s.semester });
     }
-    for (const o of offerings as Array<{ _id: unknown; code: string; name: string; semesterNumber?: number }>) {
+    for (const o of offerings as unknown as Array<{ _id: unknown; code: string; name: string; semesterNumber?: number }>) {
       const k = `${o.code}||${o.semesterNumber || ""}`.toUpperCase();
       if (seen.has(k)) continue;
       seen.add(k);
@@ -590,8 +592,8 @@ router.post("/register", validate({ body: registerPendingUserSchema }), async (r
           details: [{ field: "departmentCode", message: `Unknown branch code "${branchCode}". Enter a valid branch code.` }],
         });
       }
-      departmentId = (dept as { _id: unknown })._id;
-      resolvedBranch = (dept as { code: string }).code;
+      departmentId = (dept as unknown as { _id: unknown })._id;
+      resolvedBranch = (dept as unknown as { code: string }).code;
 
       const rollExists = await User.findOne({ rollNo: String(rollNo).toUpperCase(), deletedAt: null }).lean();
       if (rollExists) {
@@ -647,8 +649,8 @@ router.post("/register", validate({ body: registerPendingUserSchema }), async (r
               .lean()
         );
         if (d) {
-          departmentId = (d as { _id: unknown })._id;
-          resolvedBranch = (d as { code: string }).code;
+          departmentId = (d as unknown as { _id: unknown })._id;
+          resolvedBranch = (d as unknown as { code: string }).code;
         }
       }
     }
@@ -777,7 +779,7 @@ router.post("/claim", validate({ body: claimAccountSchema }), async (req, res, n
             details: [{ field: "branchCode", message: `Unknown branch code "${branchCode.toUpperCase()}".` }],
           });
         }
-        resolvedDept = dept as { _id: unknown; code: string; name: string };
+        resolvedDept = dept as unknown as { _id: unknown; code: string; name: string };
       }
       user = await User.findOne({ collegeId: college._id, rollNo: rollNo.toUpperCase(), deletedAt: null });
       if (!user) {
