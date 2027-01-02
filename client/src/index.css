@@ -634,12 +634,14 @@ th, td {
   color: var(--text);
 }
 th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   background: var(--surface-muted);
   color: var(--text-muted);
-  font-size: 0.72rem;
+  font-size: 0.78rem;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.01em;
   white-space: nowrap;
 }
 tbody tr:last-child td {
@@ -849,9 +851,9 @@ tbody tr:hover {
   width: 100%;
   margin: 0 auto;
 }
-@media (max-width: 920px) {
+@media (max-width: 639px) {
   .container {
-    padding: 16px 14px calc(var(--bottom-nav-h) + 28px + env(safe-area-inset-bottom));
+    padding: 16px 14px calc(var(--bottom-nav-h) + 32px + env(safe-area-inset-bottom));
   }
 }
 

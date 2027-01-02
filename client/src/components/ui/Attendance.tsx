@@ -104,3 +104,55 @@ export function ProgressRing({
     </div>
   );
 }
+
+/**
+ * Horizontal progress bar paired with optional target limit marker (e.g. 75%).
+ * Uses semantic attendance scale (green/amber/red) for clear visual scanning.
+ */
+export function ProgressBar({
+  value,
+  target,
+  label,
+  height = 10,
+  className,
+}: {
+  value: number;
+  target?: number;
+  label?: string;
+  height?: number;
+  className?: string;
+}) {
+  const clamped = Math.max(0, Math.min(100, Number.isFinite(value) ? value : 0));
+  const meta = getAttendanceTier(clamped);
+  const clampedTarget = target != null ? Math.max(0, Math.min(100, target)) : null;
+
+  return (
+    <div
+      role="progressbar"
+      aria-label={label || "Attendance progress"}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={Math.round(clamped)}
+      className={cn("relative w-full overflow-hidden rounded-full bg-surface-muted", className)}
+      style={{ height }}
+    >
+      <div
+        className={cn(
+          "h-full rounded-full transition-[width] duration-slow ease-out-soft",
+          meta.tier === "good" && "bg-att-good",
+          meta.tier === "caution" && "bg-att-caution",
+          meta.tier === "risk" && "bg-att-risk"
+        )}
+        style={{ width: `${clamped}%` }}
+      />
+      {clampedTarget !== null && (
+        <span
+          aria-hidden="true"
+          title={`Minimum ${clampedTarget}%`}
+          className="absolute top-0 bottom-0 w-[2px] bg-fg/45"
+          style={{ left: `${clampedTarget}%` }}
+        />
+      )}
+    </div>
+  );
+}

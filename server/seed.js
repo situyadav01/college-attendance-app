@@ -1,5 +1,9 @@
-// Run once:  npm run seed   -> creates demo admin, teacher, student, subjects and timetable
+// Legacy dev-only script — never run in production (use /setup for real installs).
 require("dotenv").config();
+if (process.env.NODE_ENV === "production") {
+  console.error("Refusing to run legacy seed.js when NODE_ENV=production.");
+  process.exit(1);
+}
 const mongoose = require("mongoose");
 const User = require("./models/User");
 const Subject = require("./models/Subject");

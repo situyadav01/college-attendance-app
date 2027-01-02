@@ -13,8 +13,18 @@ export default {
         surface: {
           DEFAULT: "var(--surface)",
           elevated: "var(--surface-elevated)",
+          subtle: "var(--surface-subtle)",
           muted: "var(--surface-muted)",
           hover: "var(--surface-hover)",
+        },
+        sidebar: {
+          DEFAULT: "var(--sidebar-bg)",
+          border: "var(--sidebar-border)",
+          text: "var(--sidebar-text)",
+          muted: "var(--sidebar-muted)",
+          hover: "var(--sidebar-hover)",
+          active: "var(--sidebar-active)",
+          "active-border": "var(--sidebar-active-border)",
         },
         border: {
           DEFAULT: "var(--border)",
@@ -75,6 +85,7 @@ export default {
         xl: "var(--radius-xl)",
       },
       boxShadow: {
+        "2xs": "var(--shadow-2xs)",
         xs: "var(--shadow-xs)",
         sm: "var(--shadow-sm)",
         md: "var(--shadow-md)",

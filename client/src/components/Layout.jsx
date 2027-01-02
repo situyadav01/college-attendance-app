@@ -157,44 +157,46 @@ export default function Layout({
 
   return (
     <div className="min-h-screen flex bg-bg text-fg">
-      {/* Desktop Collapsible Left Sidebar */}
+      {/* Tablet Icon Rail (640–1023px) & Desktop Collapsible Navy Sidebar (1024px+) */}
       <aside
         aria-label="Primary navigation"
         className={cn(
-          "hidden lg:flex flex-col sticky top-0 h-screen shrink-0 bg-surface border-r border-border transition-[width] duration-base ease-out-soft z-30",
-          collapsed ? "w-[68px]" : "w-[248px]"
+          "hidden sm:flex flex-col sticky top-0 h-screen shrink-0 bg-sidebar text-sidebar-text border-r border-sidebar-border transition-[width] duration-base ease-out-soft z-30",
+          "w-[68px]",
+          collapsed ? "lg:w-[68px]" : "lg:w-[248px]"
         )}
       >
         {/* Brand */}
-        <div className={cn("h-[60px] flex items-center border-b border-border px-3", collapsed ? "justify-center" : "gap-2.5 px-4")}>
+        <div
+          className={cn(
+            "h-[60px] flex items-center border-b border-sidebar-border px-3 justify-center",
+            !collapsed && "lg:justify-start lg:gap-2.5 lg:px-4"
+          )}
+        >
           {brandLogo ? (
             <img
               src={brandLogo}
               alt={`${brandName} logo`}
-              className="h-9 w-9 rounded-md object-contain bg-white p-0.5 shrink-0 border border-border"
+              className="h-9 w-9 rounded-md object-contain bg-white p-0.5 shrink-0"
             />
           ) : (
-            <div className="brand-mark h-8 w-8">
-              <GraduationCap className="h-4 w-4" aria-hidden="true" />
+            <div className="h-9 w-9 rounded-md bg-primary text-white grid place-items-center shrink-0">
+              <GraduationCap className="h-5 w-5" aria-hidden="true" />
             </div>
           )}
-          {!collapsed && (
-            <div className="min-w-0 flex-1">
-              <div className="text-sm font-semibold text-fg truncate leading-tight">{brandName}</div>
-              <div className="text-[11px] text-fg-muted truncate">{college?.city || "Attendance Portal"}</div>
-            </div>
-          )}
+          <div className={cn("hidden min-w-0 flex-1", !collapsed && "lg:block")}>
+            <div className="text-sm font-semibold text-white truncate leading-tight">{brandName}</div>
+            <div className="text-[11px] text-sidebar-muted truncate">{college?.city || "Attendance Portal"}</div>
+          </div>
         </div>
 
-        {/* Role Indicator */}
-        {!collapsed && (
-          <div className="px-4 pt-3 pb-1">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-muted px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-fg-secondary">
-              <span className="h-1.5 w-1.5 rounded-full bg-primary" aria-hidden="true" />
-              {roleLabel(user.role)}
-            </span>
-          </div>
-        )}
+        {/* Role Indicator (sentence case, no all-caps) */}
+        <div className={cn("hidden px-4 pt-3 pb-1", !collapsed && "lg:block")}>
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-sidebar-border bg-sidebar-hover px-2.5 py-0.5 text-xs font-medium text-sidebar-text">
+            <span className="h-1.5 w-1.5 rounded-full bg-sidebar-active-border" aria-hidden="true" />
+            {roleLabel(user.role)}
+          </span>
+        </div>
 
         {/* Navigation Links */}
         <nav role="tablist" aria-label="Dashboard sections" className="flex-1 overflow-y-auto px-2.5 py-3 flex flex-col gap-1">
@@ -207,61 +209,66 @@ export default function Layout({
                 type="button"
                 role="tab"
                 aria-selected={active}
+                aria-label={t}
                 onClick={() => setTab(t)}
                 className={cn(
-                  "relative w-full h-10 flex items-center rounded-md border-0 shadow-none text-sm transition-colors duration-fast",
-                  collapsed ? "justify-center px-0" : "justify-between px-3 gap-2.5",
+                  "relative w-full min-h-[44px] flex items-center rounded-md border-0 shadow-none text-sm transition-colors duration-fast justify-center px-0",
+                  !collapsed && "lg:justify-between lg:px-3 lg:gap-2.5",
                   active
-                    ? "bg-primary-soft text-primary font-semibold"
-                    : "bg-transparent text-fg-secondary font-medium hover:bg-surface-muted hover:text-fg"
+                    ? "bg-sidebar-active text-white font-semibold"
+                    : "bg-transparent text-sidebar-muted font-medium hover:bg-sidebar-hover hover:text-white"
                 )}
               >
                 {active && (
                   <span
                     aria-hidden="true"
-                    className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-primary"
+                    className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-sidebar-active-border"
                   />
                 )}
-                <span className={cn("flex items-center gap-2.5 min-w-0", collapsed && "justify-center")}>
+                <span className={cn("flex items-center gap-2.5 min-w-0 justify-center", !collapsed && "lg:justify-start")}>
                   {renderIcon(t)}
-                  {!collapsed && <span className="truncate">{t}</span>}
+                  <span className={cn("hidden truncate", !collapsed && "lg:inline")}>{t}</span>
                 </span>
-                {!collapsed && count > 0 && (
-                  <span
-                    data-testid={`tab-badge-${t.toLowerCase().replace(/\s+/g, "-")}`}
-                    className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-danger text-white text-[11px] font-semibold tabular-nums"
-                  >
-                    {count}
-                  </span>
-                )}
-                {collapsed && count > 0 && (
-                  <span
-                    data-testid={`tab-badge-${t.toLowerCase().replace(/\s+/g, "-")}`}
-                    aria-label={`${count} pending`}
-                    className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-danger"
-                  />
+                {count > 0 && (
+                  <>
+                    <span
+                      data-testid={`tab-badge-${t.toLowerCase().replace(/\s+/g, "-")}`}
+                      className={cn(
+                        "hidden items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-danger text-white text-[11px] font-semibold tabular-nums",
+                        !collapsed && "lg:inline-flex"
+                      )}
+                    >
+                      {count}
+                    </span>
+                    <span
+                      data-testid={`tab-badge-${t.toLowerCase().replace(/\s+/g, "-")}`}
+                      aria-label={`${count} pending`}
+                      className={cn(
+                        "absolute top-2 right-2 h-2 w-2 rounded-full bg-red-400",
+                        !collapsed && "lg:hidden"
+                      )}
+                    />
+                  </>
                 )}
               </button>
             );
 
-            return collapsed ? (
+            return (
               <Tooltip key={t} content={count > 0 ? `${t} (${count})` : t} side="right">
                 {btn}
               </Tooltip>
-            ) : (
-              btn
             );
           })}
         </nav>
 
-        {/* Collapse Button */}
-        <div className="border-t border-border p-2.5">
+        {/* Collapse Button (desktop only; tablet is fixed compact rail) */}
+        <div className="hidden lg:block border-t border-sidebar-border p-2.5">
           <button
             type="button"
             onClick={toggleCollapsed}
             aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
             className={cn(
-              "w-full h-9 flex items-center rounded-md border-0 shadow-none bg-transparent text-fg-muted hover:bg-surface-muted hover:text-fg text-xs font-medium",
+              "w-full min-h-[40px] flex items-center rounded-md border-0 shadow-none bg-transparent text-sidebar-muted hover:bg-sidebar-hover hover:text-white text-xs font-medium",
               collapsed ? "justify-center px-0" : "justify-between px-3"
             )}
           >
@@ -273,11 +280,11 @@ export default function Layout({
 
       {/* Main Column */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Sticky Top Bar */}
-        <header className="sticky top-0 z-20 h-[56px] lg:h-[60px] flex items-center justify-between gap-2 px-3 sm:px-6 bg-surface/95 backdrop-blur border-b border-border">
+        {/* Solid Sticky Top Bar (no heavy glass blur) */}
+        <header className="sticky top-0 z-20 h-[56px] lg:h-[60px] flex items-center justify-between gap-2 px-3 sm:px-6 bg-surface border-b border-border">
           {/* Left: College Identity (mobile) + Page/Panel Title */}
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="lg:hidden shrink-0">
+            <div className="sm:hidden shrink-0">
               {brandLogo ? (
                 <img
                   src={brandLogo}
@@ -285,7 +292,7 @@ export default function Layout({
                   className="h-9 w-9 rounded-md object-contain bg-white p-0.5 border border-border"
                 />
               ) : (
-                <div className="brand-mark h-8 w-8">
+                <div className="h-8 w-8 rounded-md bg-sidebar text-white grid place-items-center">
                   <GraduationCap className="h-4 w-4" aria-hidden="true" />
                 </div>
               )}
@@ -298,7 +305,7 @@ export default function Layout({
               )}
               {collapsed && <span className="hidden lg:inline text-border-strong">/</span>}
               <span className="text-sm font-semibold text-fg truncate leading-tight">{title}</span>
-              <span className="lg:hidden text-[11px] text-fg-muted truncate leading-tight">
+              <span className="sm:hidden text-[11px] text-fg-muted truncate leading-tight">
                 {brandCode}
               </span>
               <span className="hidden lg:inline text-border-strong">·</span>
@@ -308,28 +315,22 @@ export default function Layout({
             </div>
           </div>
 
-          {/* Right: Search (Ctrl+K), Notifications, Theme Toggle, User Menu */}
+          {/* Right: Quick Jump (Ctrl+K, Admin/HOD desktop only), Notifications, Theme Toggle, User Menu */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setCmdOpen(true)}
-              aria-label="Search or jump to section"
-              className="hidden sm:inline-flex items-center gap-2 h-9 px-3 rounded-md border border-border-strong bg-surface-muted/60 text-fg-muted hover:bg-surface-hover hover:text-fg text-xs font-normal shadow-none"
-            >
-              <Search className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>Search…</span>
-              <kbd className="ml-2 rounded border border-border bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted">
-                Ctrl K
-              </kbd>
-            </button>
-            <button
-              type="button"
-              onClick={() => setCmdOpen(true)}
-              aria-label="Search"
-              className="sm:hidden inline-flex items-center justify-center h-9 w-9 p-0 rounded-md border border-border-strong bg-surface text-fg-secondary shadow-none"
-            >
-              <Search className="h-4 w-4" aria-hidden="true" />
-            </button>
+            {(user.role === "college_admin" || user.role === "hod") && tabs.length > 5 && (
+              <button
+                type="button"
+                onClick={() => setCmdOpen(true)}
+                aria-label="Quick jump to section"
+                className="hidden sm:inline-flex items-center gap-2 h-9 px-3 rounded-md border border-border-strong bg-surface-muted/60 text-fg-muted hover:bg-surface-hover hover:text-fg text-xs font-normal shadow-none"
+              >
+                <Search className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Quick jump…</span>
+                <kbd className="ml-2 rounded border border-border bg-surface px-1.5 py-0.5 text-[10px] font-medium text-fg-muted">
+                  Ctrl K
+                </kbd>
+              </button>
+            )}
 
             <NotificationBell compact />
             <div className="hidden sm:block">
@@ -440,11 +441,11 @@ export default function Layout({
         </main>
       </div>
 
-      {/* Mobile Bottom Tab Bar (max 5 items, >=44px touch targets) */}
+      {/* Mobile Bottom Tab Bar (phones <640px only; max 5 items, >=44px touch targets, solid opaque surface) */}
       {tabs.length > 0 && (
         <nav
           aria-label="Mobile navigation"
-          className="lg:hidden fixed bottom-0 inset-x-0 z-30 h-[calc(var(--bottom-nav-h)+env(safe-area-inset-bottom))] pb-[env(safe-area-inset-bottom)] bg-surface/95 backdrop-blur border-t border-border grid"
+          className="sm:hidden fixed bottom-0 inset-x-0 z-30 h-[calc(var(--bottom-nav-h)+env(safe-area-inset-bottom))] pb-[env(safe-area-inset-bottom)] bg-surface border-t border-border shadow-md grid"
           style={{ gridTemplateColumns: `repeat(${hasMore ? 5 : tabs.length}, minmax(0, 1fr))` }}
         >
           {mobilePrimaryTabs.map((t) => {

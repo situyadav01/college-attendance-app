@@ -1,6 +1,6 @@
 import React from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { Moon, Sun, X } from "lucide-react";
+import { AlertCircle, Moon, RotateCcw, Sun, X } from "lucide-react";
 import { cn } from "../../lib/utils";
 import { Button } from "./Button";
 
@@ -87,6 +87,47 @@ export function EmptyState({
         <p className="m-0 mt-1.5 max-w-md text-sm text-fg-muted">{description}</p>
       )}
       {action && <div className="mt-4">{action}</div>}
+    </div>
+  );
+}
+
+export function ErrorState({
+  title = "Could not load this section",
+  message,
+  onRetry,
+  retryLabel = "Try again",
+  className,
+}: {
+  title?: string;
+  message: string;
+  onRetry?: () => void;
+  retryLabel?: string;
+  className?: string;
+}) {
+  return (
+    <div
+      role="alert"
+      className={cn(
+        "rounded-xl border border-danger-border bg-danger-soft/70 px-5 py-6 text-center flex flex-col items-center justify-center",
+        className
+      )}
+    >
+      <span
+        aria-hidden="true"
+        className="mb-3 h-10 w-10 rounded-full bg-surface text-danger border border-danger-border inline-grid place-items-center"
+      >
+        <AlertCircle className="h-5 w-5" />
+      </span>
+      <h3 className="m-0 text-sm font-semibold text-danger-fg">{title}</h3>
+      <p className="m-0 mt-1 max-w-md text-xs sm:text-sm text-fg-secondary">{message}</p>
+      {onRetry && (
+        <div className="mt-4">
+          <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+            {retryLabel}
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

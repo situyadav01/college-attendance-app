@@ -29,8 +29,11 @@ export default function TimetableTab({ deptCode = "", readOnly = false }) {
       });
     api
       .get("/campus/admin/subjects", { params })
-      .then((r) => setSubjects(r.data))
-      .catch(() => {});
+      .then((r) => setSubjects(r.data || []))
+      .catch((err) => {
+        setTone("danger");
+        setMsg(errMsg(err));
+      });
   }, [branch, cls.semester]);
 
   useEffect(() => {
@@ -95,7 +98,10 @@ export default function TimetableTab({ deptCode = "", readOnly = false }) {
             <Select
               aria-label="Select semester"
               value={cls.semester}
-              onChange={(e) => setCls({ ...cls, semester: Number(e.target.value) })}
+              onChange={(e) => {
+                setCls({ ...cls, semester: Number(e.target.value) });
+                setForm((f) => ({ ...f, subject: "" }));
+              }}
             >
               {SEMESTERS.map((s) => <option key={s} value={s}>Semester {s}</option>)}
             </Select>
@@ -103,33 +109,46 @@ export default function TimetableTab({ deptCode = "", readOnly = false }) {
         </div>
 
         {!readOnly && (
-          <form onSubmit={save} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 rounded-lg border border-border bg-surface-subtle p-4 items-end">
-            <FormField label="Day" htmlFor="tt-day">
+          <form onSubmit={save} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3.5 rounded-lg border border-border bg-surface-subtle p-4 items-end">
+            <FormField label="Day" htmlFor="tt-day" className="lg:col-span-3 min-w-0">
               <Select id="tt-day" value={form.day} onChange={(e) => setForm({ ...form, day: e.target.value })}>
                 {DAYS.map((d) => <option key={d}>{d}</option>)}
               </Select>
             </FormField>
-            <FormField label="Period" htmlFor="tt-period">
+            <FormField label="Period" htmlFor="tt-period" className="lg:col-span-3 min-w-0">
               <Select id="tt-period" value={form.period} onChange={(e) => setForm({ ...form, period: Number(e.target.value) })}>
                 {PERIODS.map((p) => <option key={p} value={p}>Period {p}</option>)}
               </Select>
             </FormField>
-            <FormField label="Subject" htmlFor="tt-sub" className="lg:col-span-2">
+            <FormField
+              label="Subject"
+              htmlFor="tt-sub"
+              className="sm:col-span-2 lg:col-span-6 min-w-0"
+              hint={
+                subjects.length === 0
+                  ? `No subjects found for ${branch} Semester ${cls.semester}. Add them in the Subjects tab first, or change the semester above.`
+                  : undefined
+              }
+            >
               <Select id="tt-sub" value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })}>
-                <option value="">Select subject</option>
+                <option value="">
+                  {subjects.length === 0 ? `No subjects for ${branch} Sem ${cls.semester}` : "Select subject"}
+                </option>
                 {subjects.map((s) => <option key={s._id} value={s._id}>{s.code} — {s.name}</option>)}
               </Select>
             </FormField>
-            <FormField label="Start / End" htmlFor="tt-start">
-              <div className="flex gap-1.5">
-                <Input id="tt-start" type="time" value={form.startTime} onChange={(e) => setForm({ ...form, startTime: e.target.value })} />
-                <Input aria-label="End time" type="time" value={form.endTime} onChange={(e) => setForm({ ...form, endTime: e.target.value })} />
-              </div>
+            <FormField label="Start time" htmlFor="tt-start" className="lg:col-span-4 min-w-0">
+              <Input id="tt-start" type="time" value={form.startTime} onChange={(e) => setForm({ ...form, startTime: e.target.value })} />
             </FormField>
-            <Button type="submit" loading={busy} fullWidth>
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              Save slot
-            </Button>
+            <FormField label="End time" htmlFor="tt-end" className="lg:col-span-4 min-w-0">
+              <Input id="tt-end" type="time" value={form.endTime} onChange={(e) => setForm({ ...form, endTime: e.target.value })} />
+            </FormField>
+            <div className="sm:col-span-2 lg:col-span-4 flex items-end justify-end">
+              <Button type="submit" loading={busy} fullWidth>
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                Save slot
+              </Button>
+            </div>
           </form>
         )}
 
