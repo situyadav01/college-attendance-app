@@ -12,6 +12,9 @@ export default defineConfig({
       "@attendance/shared": path.resolve(__dirname, "../packages/shared/src/index.ts"),
     },
   },
+  build: {
+    sourcemap: false,
+  },
   server: {
     port: 5173,
     proxy: {

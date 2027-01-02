@@ -6,6 +6,7 @@
 import "dotenv/config";
 import readline from "readline";
 import mongoose from "mongoose";
+import { checkStrongPassword } from "@attendance/shared";
 import { RefreshTokenModel } from "../modules/auth/refreshToken.model";
 import { recordAudit } from "../modules/audit/audit.service";
 
@@ -27,6 +28,51 @@ function promptPassword(question: string): Promise<string> {
   });
 }
 
+export async function resetAdminPasswordByEmail(
+  emailRaw: string,
+  newPassword: string
+): Promise<{ userId: string; email: string }> {
+  const email = emailRaw.trim().toLowerCase();
+  if (!email) {
+    throw new Error("Admin email is required.");
+  }
+
+  const user = await User.findOne({ email, deletedAt: null });
+  if (!user) {
+    throw new Error(`No active user found for email: ${email}`);
+  }
+  if (!["college_admin", "admin"].includes(user.role)) {
+    throw new Error(`User ${email} has role "${user.role}" (expected college_admin).`);
+  }
+
+  const pwErr = checkStrongPassword(newPassword, { name: user.name, email: user.email });
+  if (pwErr) {
+    throw new Error(pwErr);
+  }
+
+  user.password = newPassword;
+  user.mustChangePassword = false;
+  user.failedLoginAttempts = 0;
+  user.lockUntil = null;
+  await user.save();
+
+  await RefreshTokenModel.updateMany(
+    { userId: user._id, revokedAt: null },
+    { $set: { revokedAt: new Date() } }
+  );
+
+  await recordAudit({
+    collegeId: user.collegeId ? String(user.collegeId) : null,
+    actorId: String(user._id),
+    actorRole: "system_cli",
+    action: "admin.password_reset_cli",
+    entityType: "User",
+    entityId: String(user._id),
+  });
+
+  return { userId: String(user._id), email };
+}
+
 async function main() {
   const email = getArg("email")?.trim().toLowerCase();
   if (!email) {
@@ -36,10 +82,11 @@ async function main() {
 
   let newPassword = getArg("password");
   if (!newPassword) {
-    newPassword = await promptPassword("Enter new password (min 6 characters): ");
+    newPassword = await promptPassword("Enter new strong password (min 8 characters): ");
   }
-  if (!newPassword || newPassword.length < 6) {
-    console.error("Password must be at least 6 characters.");
+  const prelimErr = checkStrongPassword(newPassword || "", { email });
+  if (prelimErr) {
+    console.error(prelimErr);
     process.exit(1);
   }
 
@@ -51,43 +98,16 @@ async function main() {
 
   await mongoose.connect(mongoUri);
   try {
-    const user = await User.findOne({ email, deletedAt: null });
-    if (!user) {
-      console.error(`No active user found for email: ${email}`);
-      process.exit(1);
-    }
-    if (!["college_admin", "admin"].includes(user.role)) {
-      console.error(`User ${email} has role "${user.role}" (expected college_admin).`);
-      process.exit(1);
-    }
-
-    user.password = newPassword;
-    user.mustChangePassword = false;
-    user.failedLoginAttempts = 0;
-    user.lockUntil = null;
-    await user.save();
-
-    await RefreshTokenModel.updateMany(
-      { userId: user._id, revokedAt: null },
-      { $set: { revokedAt: new Date() } }
-    );
-
-    await recordAudit({
-      collegeId: user.collegeId ? String(user.collegeId) : null,
-      actorId: String(user._id),
-      actorRole: "system_cli",
-      action: "admin.password_reset_cli",
-      entityType: "User",
-      entityId: String(user._id),
-    });
-
-    console.log(`Password reset successfully for ${email}. Active sessions revoked.`);
+    const result = await resetAdminPasswordByEmail(email, newPassword);
+    console.log(`Password reset successfully for ${result.email}. Active sessions revoked.`);
   } finally {
     await mongoose.disconnect();
   }
 }
 
-main().catch((err) => {
-  console.error("CLI reset failed:", err instanceof Error ? err.message : err);
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch((err) => {
+    console.error("CLI reset failed:", err instanceof Error ? err.message : err);
+    process.exit(1);
+  });
+}

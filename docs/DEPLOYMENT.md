@@ -23,16 +23,31 @@
 - `TRUST_PROXY=1` *(required behind Render/Railway/Nginx so rate limits read real client IPs)*
 - `ENABLE_API_DOCS=false` *(keep Swagger off in production unless needed)*
 - `SENTRY_DSN=` *(optional — plug in a Sentry adapter to capture 5xx errors)*
-- `SMTP_ENABLED=true`, `SMTP_HOST`, `SMTP_PORT=587`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` *(see `docs/EMAIL_SETUP.md`)*
+- `SMTP_ENABLED=true`, `SMTP_HOST`, `SMTP_PORT=587`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` *(required in production; set `ALLOW_NO_SMTP=true` ONLY for explicit offline pilots — see `docs/EMAIL_SETUP.md`)*
+- `DOMAIN=attendance.yourcollege.edu` *(used by `Caddyfile` when running the single-VPS TLS profile)*
 
 ## 4. Production Docker Compose (Single College Server)
 ```bash
+# Behind your own reverse proxy / load balancer (web on port 80)
 docker compose -f docker-compose.prod.yml up --build -d
+
+# Built-in automatic HTTPS via Let's Encrypt (Caddyfile)
+DOMAIN=attendance.yourcollege.edu docker compose -f docker-compose.prod.yml --profile tls up --build -d
 ```
 - Readiness check: `GET /ready` (`200 { status: "ready" }`)
-- Web UI: port `80` (place behind Caddy/Nginx TLS terminator for HTTPS)
+- Web UI: `client/nginx.conf` serves gzipped immutable assets with `server_tokens off`, security headers, `*.map` blocked, and `build.sourcemap = false`.
+- **Hindi / Devanagari PDF font on Linux:** mount or bundle `NotoSansDevanagari-Regular.ttf` at `/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf` (or `server/assets/fonts/NotoSansDevanagari-Regular.ttf`) for Devanagari glyphs in generated PDFs.
 
-## 5. First-Time College Launch Steps
+## 5. Production Preflight Check
+Run the read-only preflight validator before launching on any real environment (never prints secrets or personal emails):
+```bash
+npm run prod:preflight
+# Or check environment & audit allowlist expiry only (no DB connection):
+node scripts/prod-preflight.mjs --env-only
+```
+It verifies `NODE_ENV=production`, secret strength, HTTPS `CLIENT_URL`, `TRUST_PROXY >= 1`, `ENABLE_API_DOCS=false`, SMTP config, unexpired `security/audit-allowlist.json` entries, exactly 1 `College`, **zero `@demo.edu` accounts**, and active admin count (warning if 2FA is not enabled).
+
+## 6. First-Time College Launch Steps
 1. Open `https://attendance.yourcollege.edu/setup`, enter `SETUP_TOKEN`, college name, short code, city, and first **College Admin** account. *(Route permanently locks to `404` after success.)*
 2. Sign in as **College Admin → Settings** → set logo URL, minimum `%`, edit window, idle timeout, and alert thresholds.
 3. Open **HODs & Staff** → create one HOD account per department.

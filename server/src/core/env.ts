@@ -32,6 +32,11 @@ export const envSchema = z
       .optional()
       .default("false")
       .transform((v) => v === "true"),
+    ALLOW_NO_SMTP: z
+      .enum(["true", "false"])
+      .optional()
+      .default("false")
+      .transform((v) => v === "true"),
     SMTP_HOST: z.string().default("smtp.gmail.com"),
     SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
     SMTP_USER: z.string().optional().default(""),
@@ -66,6 +71,12 @@ export const envSchema = z
         code: z.ZodIssueCode.custom,
         path: ["SMTP_PASS"],
         message: "Both SMTP_USER and SMTP_PASS must be set together",
+      });
+    } else if (env.NODE_ENV === "production" && !env.SMTP_ENABLED && !env.ALLOW_NO_SMTP) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["SMTP_ENABLED"],
+        message: "SMTP_ENABLED=true is required in production (or set ALLOW_NO_SMTP=true explicitly for offline pilots)",
       });
     }
   });

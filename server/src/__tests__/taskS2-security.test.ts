@@ -45,7 +45,7 @@ describe("Task S2 — Security Hardening, Legacy Removal, Output Safety & Activa
     });
 
     it("hides Swagger docs in production unless ENABLE_API_DOCS=true", async () => {
-      const prodApp = createApp(validateEnv({ ...baseEnv, NODE_ENV: "production" }));
+      const prodApp = createApp(validateEnv({ ...baseEnv, NODE_ENV: "production", ALLOW_NO_SMTP: "true" }));
       const res = await request(prodApp).get("/api/v1/docs.json");
       expect(res.status).toBe(404);
     });

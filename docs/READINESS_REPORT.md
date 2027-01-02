@@ -1,7 +1,18 @@
 # Final Readiness Report — Phases P0–P8
 
-Date: 2026-12-27  
+Date: 2027-01-02  
 Scope: Single-college attendance management system (Government Engineering College, West Champaran — configured as data in `College` Settings, zero hardcoding, zero `super_admin`, zero `BEU` branding).
+
+## Production-Hardening Pass (2027-01-02)
+- Removed orphaned legacy `server/server.js` (0 ESLint errors, 0 ESLint warnings).
+- Enforced production SMTP fail-fast in `server/src/core/env.ts` (`SMTP_ENABLED=true` required unless `ALLOW_NO_SMTP=true` is set explicitly).
+- Hardened `server/src/cli/resetAdminPassword.ts` with shared `checkStrongPassword` and exported `resetAdminPasswordByEmail` backed by automated `G4` unit tests.
+- Added `Caddyfile` + `--profile tls` in `docker-compose.prod.yml`, hardened `client/nginx.conf` (security headers, gzip, `server_tokens off`, `*.map` blocked), and disabled Vite sourcemaps (`build.sourcemap: false`).
+- Added `scripts/prod-preflight.mjs` (`npm run prod:preflight`) to block `@demo.edu` accounts, weak/placeholder secrets, HTTP/wildcard CORS, missing `TRUST_PROXY`, missing SMTP, and expired audit allowlist entries before real launch.
+- Upgraded `HodsTab.jsx` with **Add College Admin** form (backed by `POST /api/v1/users`), `minLength={8}`, and clean badge tones.
+- Added `F10` draft-persistence-across-reload test in `tests/e2e/p7-offline-and-draft.spec.ts`.
+- **Upcoming dependency action:** `mongoose`, `mongodb`, and `zod` entries in `security/audit-allowlist.json` expire **`2027-01-27`** — schedule the SemVer-major upgrades before that date.
+- **Linux Devanagari PDF font note:** bundle `NotoSansDevanagari-Regular.ttf` in Linux containers at `/usr/share/fonts/truetype/noto/` or `server/assets/fonts/`.
 
 ## Executive Summary
 
@@ -18,11 +29,11 @@ Full line-by-line matrix and proof references live in [READINESS.md](./READINESS
 
 - **Build (`npm run build`):** PASS (`shared`, `server`, `client`)
 - **Typecheck (`npm run typecheck`):** PASS (`0` errors across all 3 workspaces)
-- **Lint (`npm run lint`):** PASS (`0` errors, `1` pre-existing warning: `server/server.js:18`)
-- **Jest (`npm run test`):** PASS (**17/17 suites, 175/175 tests**)
-- **Playwright (`npx playwright test`):** verified across all 4 spec files (11 tests)
-- **Production Audit Gate (`node scripts/check-audit.mjs`):** PASS (`6` advisories: `1` moderate, `3` high, `2` critical; all `5` high/critical unexpired in `security/audit-allowlist.json`)
-- **Secret Scan (`node scripts/secret-scan.mjs`):** PASS (`167` tracked files checked)
+- **Lint (`npm run lint`):** PASS (`0` errors, `0` warnings — orphaned `server/server.js` removed)
+- **Jest (`npm run test`):** PASS (**18/18 suites, 185/185 tests**, including `G4` CLI reset & production SMTP guard)
+- **Playwright (`npx playwright test`):** verified across spec files (added `F10` draft-persistence reload test in `tests/e2e/p7-offline-and-draft.spec.ts`)
+- **Production Audit Gate (`node scripts/check-audit.mjs`):** PASS (`6` advisories: `1` moderate, `3` high, `2` critical; all `5` high/critical unexpired in `security/audit-allowlist.json` — note `mongoose`, `mongodb`, and `zod` expire `2027-01-27`)
+- **Secret Scan (`node scripts/secret-scan.mjs`):** PASS (`258` tracked files checked)
 - **Backup Parity Drill (`scripts/backup-restore-drill.mjs`):** PASS (`ok: true`, `mismatches: []`, 13 Atlas collections checksummed, 70 users, 246 audit logs)
 - **Local HTTP Benchmark (`scripts/bench-local.mjs`, 100 req, concurrency 20):** `/health` p95 `420.8ms` (cold warmup), `/ready` p95 `133.6ms` (`0` errors)
 

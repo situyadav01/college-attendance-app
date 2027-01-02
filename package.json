@@ -20,7 +20,8 @@
     "format": "prettier --write \"packages/shared/src/**/*.ts\" \"server/src/**/*.ts\" \"client/src/**/*.{js,jsx,ts,tsx,css}\"",
     "test": "npm run build --workspace=@attendance/shared && npm run test --workspace=@attendance/server && npm run test --workspace=@attendance/shared",
     "test:e2e": "playwright test",
-    "audit:prod": "npm audit --omit=dev --audit-level=high"
+    "audit:prod": "npm audit --omit=dev --audit-level=high",
+    "prod:preflight": "node scripts/prod-preflight.mjs"
   },
   "devDependencies": {
     "@babel/types": "^7.29.20",
