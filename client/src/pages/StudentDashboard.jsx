@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { CalendarClock, Clock, Download, Mail, ShieldAlert } from "lucide-react";
+import { CalendarClock, CheckCircle2, Clock, Download, Mail, ShieldAlert, AlertTriangle } from "lucide-react";
 import Layout from "../components/Layout";
 import TimetableGrid from "../components/TimetableGrid";
 import { StudentHistoryTab, StudentRequestsTab } from "../components/student/StudentRequestsView";
@@ -8,7 +8,7 @@ import api from "../api/axios";
 import { downloadFile } from "../utils/download";
 import { MIN_ATTENDANCE, errMsg, todayName } from "../utils/constants";
 import { Alert } from "../components/ui/Alert";
-import { AttendanceBadge, ProgressRing } from "../components/ui/Attendance";
+import { AttendanceBadge, ProgressBar } from "../components/ui/Attendance";
 import { Avatar } from "../components/ui/Avatar";
 import { Button } from "../components/ui/Button";
 import { EmptyState, StatusBadge } from "../components/ui/primitives";
@@ -128,20 +128,20 @@ export default function StudentDashboard() {
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-          <div className="rounded-lg border border-border bg-surface-subtle px-3 py-2 min-w-0">
-            <div className="text-[11px] font-medium uppercase tracking-wider text-fg-muted">Roll No</div>
+          <div className="rounded-lg border border-border bg-surface-subtle px-3 py-2.5 min-w-0">
+            <div className="text-xs font-medium text-fg-muted">Roll No</div>
             <div className="mt-0.5 text-sm font-semibold text-fg tabular-nums truncate">{user.rollNo || "—"}</div>
           </div>
-          <div className="rounded-lg border border-border bg-surface-subtle px-3 py-2 min-w-0">
-            <div className="text-[11px] font-medium uppercase tracking-wider text-fg-muted">Branch</div>
+          <div className="rounded-lg border border-border bg-surface-subtle px-3 py-2.5 min-w-0">
+            <div className="text-xs font-medium text-fg-muted">Branch</div>
             <div className="mt-0.5 text-sm font-semibold text-fg truncate">{user.branch || "—"}</div>
           </div>
-          <div className="rounded-lg border border-border bg-surface-subtle px-3 py-2 min-w-0">
-            <div className="text-[11px] font-medium uppercase tracking-wider text-fg-muted">Batch</div>
+          <div className="rounded-lg border border-border bg-surface-subtle px-3 py-2.5 min-w-0">
+            <div className="text-xs font-medium text-fg-muted">Batch</div>
             <div className="mt-0.5 text-sm font-semibold text-fg tabular-nums truncate">{user.batch || "—"}</div>
           </div>
-          <div className="rounded-lg border border-border bg-surface-subtle px-3 py-2 min-w-0">
-            <div className="text-[11px] font-medium uppercase tracking-wider text-fg-muted">Semester</div>
+          <div className="rounded-lg border border-border bg-surface-subtle px-3 py-2.5 min-w-0">
+            <div className="text-xs font-medium text-fg-muted">Semester</div>
             <div className="mt-0.5 text-sm font-semibold text-fg tabular-nums truncate">
               {user.semester ? `Semester ${user.semester}` : "—"}
             </div>
@@ -163,28 +163,79 @@ export default function StudentDashboard() {
           )}
 
           {/* Keep .cards .card h1 classes intact for approvals-flow.spec.ts */}
-          <div className="cards grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="card rounded-xl border border-border bg-surface p-5 shadow-xs flex items-center gap-4">
-              <ProgressRing value={att.overall.held ? att.overall.percentage : 0} size={76} strokeWidth={7} label="Overall attendance" />
-              <div>
-                <h1 className="m-0 text-3xl font-bold text-fg tabular-nums leading-tight">
-                  {att.overall.held ? `${att.overall.percentage}%` : "-"}
-                </h1>
-                <p className="m-0 mt-1 text-sm text-fg-muted tabular-nums">
-                  Overall ({att.overall.attended}/{att.overall.held} classes)
-                </p>
+          {(() => {
+            const pct = att.overall.held ? att.overall.percentage : 0;
+            const hasData = att.overall.held > 0;
+            const isSafe = hasData && pct >= MIN_ATTENDANCE && low.length === 0;
+            const isRisk = hasData && pct < MIN_ATTENDANCE;
+            const verdictTitle = !hasData
+              ? "No classes recorded yet"
+              : isRisk
+              ? "Your attendance is below the safe limit"
+              : low.length > 0
+              ? `Overall is safe, but ${low.length} subject${low.length > 1 ? "s are" : " is"} low`
+              : "Yes, your attendance is safe";
+            return (
+              <div className="cards grid grid-cols-1 lg:grid-cols-3 gap-4">
+                <div
+                  className={`card lg:col-span-2 rounded-xl border bg-surface p-5 shadow-xs flex flex-col gap-3.5 ${
+                    isRisk
+                      ? "border-att-risk-border"
+                      : isSafe
+                      ? "border-att-good-border"
+                      : hasData
+                      ? "border-att-caution-border"
+                      : "border-border"
+                  }`}
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="inline-flex items-center gap-1.5 text-xs font-semibold">
+                        {isRisk ? (
+                          <span className="inline-flex items-center gap-1.5 text-att-risk">
+                            <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
+                            Below {MIN_ATTENDANCE}% minimum
+                          </span>
+                        ) : isSafe ? (
+                          <span className="inline-flex items-center gap-1.5 text-att-good">
+                            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                            Safe standing
+                          </span>
+                        ) : hasData ? (
+                          <span className="inline-flex items-center gap-1.5 text-att-caution">
+                            <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                            Watch low subject{low.length > 1 ? "s" : ""}
+                          </span>
+                        ) : (
+                          <span className="text-fg-muted">Attendance summary</span>
+                        )}
+                      </div>
+                      <h2 className="m-0 mt-1 text-base sm:text-lg font-bold text-fg leading-snug">
+                        {verdictTitle}
+                      </h2>
+                      <p className="m-0 mt-0.5 text-xs text-fg-muted tabular-nums">
+                        {att.overall.attended} attended out of {att.overall.held} held classes · Minimum limit {MIN_ATTENDANCE}%
+                      </p>
+                    </div>
+                    <h1 className="m-0 text-3xl sm:text-4xl font-extrabold text-fg tabular-nums leading-none shrink-0">
+                      {hasData ? `${att.overall.percentage}%` : "-"}
+                    </h1>
+                  </div>
+                  <ProgressBar value={pct} target={MIN_ATTENDANCE} height={12} label="Overall attendance" />
+                </div>
+
+                <div className="card rounded-xl border border-border bg-surface p-5 shadow-xs flex items-center gap-4">
+                  <span className="h-12 w-12 rounded-xl bg-primary-soft text-primary inline-grid place-items-center shrink-0">
+                    <Clock className="h-6 w-6" aria-hidden="true" />
+                  </span>
+                  <div>
+                    <h1 className="m-0 text-3xl font-bold text-fg tabular-nums leading-tight">{todays.length}</h1>
+                    <p className="m-0 mt-1 text-sm text-fg-muted">Classes today ({todayName()})</p>
+                  </div>
+                </div>
               </div>
-            </div>
-            <div className="card rounded-xl border border-border bg-surface p-5 shadow-xs flex items-center gap-4">
-              <span className="h-12 w-12 rounded-xl bg-primary-soft text-primary inline-grid place-items-center shrink-0">
-                <Clock className="h-6 w-6" aria-hidden="true" />
-              </span>
-              <div>
-                <h1 className="m-0 text-3xl font-bold text-fg tabular-nums leading-tight">{todays.length}</h1>
-                <p className="m-0 mt-1 text-sm text-fg-muted">Classes today ({todayName()})</p>
-              </div>
-            </div>
-          </div>
+            );
+          })()}
 
           {todays.length > 0 && (
             <div className="rounded-xl border border-border bg-surface p-4 shadow-xs flex flex-wrap items-center gap-2 text-sm">
@@ -207,7 +258,7 @@ export default function StudentDashboard() {
                   <label htmlFor="stu-sem-select" className="text-xs font-semibold text-fg-secondary">Semester</label>
                   <select
                     id="stu-sem-select"
-                    className="h-9 rounded-md border border-border-strong bg-surface px-2.5 text-sm text-fg"
+                    className="min-h-[44px] rounded-md border border-border-strong bg-surface px-3 text-sm text-fg"
                     value={selectedSem}
                     onChange={(e) => setSelectedSem(e.target.value)}
                   >
@@ -225,7 +276,7 @@ export default function StudentDashboard() {
                 <input
                   id="stu-mo-select"
                   type="month"
-                  className="h-9 rounded-md border border-border-strong bg-surface px-2.5 text-sm text-fg"
+                  className="min-h-[44px] rounded-md border border-border-strong bg-surface px-3 text-sm text-fg"
                   value={month}
                   onChange={(e) => setMonth(e.target.value)}
                 />
@@ -271,13 +322,20 @@ export default function StudentDashboard() {
             <>
               <div className="grid grid-cols-1 gap-3 md:hidden">
                 {att.rows.map((r) => (
-                  <div key={r.subjectId} className="rounded-xl border border-border bg-surface p-4 shadow-xs flex items-center gap-3.5">
-                    <ProgressRing value={r.held ? r.percentage : 0} size={56} strokeWidth={6} label={r.name} />
-                    <div className="min-w-0 flex-1">
-                      <div className="font-semibold text-sm text-fg truncate">{r.name}</div>
-                      <div className="text-xs text-fg-muted">{r.code} · {r.attended}/{r.held} held</div>
-                      <div className="mt-1 text-xs text-fg-secondary">{month ? "" : r.adviceText || advice(r)}</div>
+                  <div key={r.subjectId} className="rounded-xl border border-border bg-surface p-4 shadow-xs flex flex-col gap-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-sm text-fg leading-snug">{r.name}</div>
+                        <div className="text-xs text-fg-muted tabular-nums">
+                          {r.code} · {r.teacher} · {r.attended}/{r.held} held
+                        </div>
+                      </div>
+                      {r.held ? <AttendanceBadge percentage={r.percentage} showLabel={false} /> : <span className="text-xs text-fg-muted">-</span>}
                     </div>
+                    <ProgressBar value={r.held ? r.percentage : 0} target={MIN_ATTENDANCE} height={8} label={r.name} />
+                    {!month && (
+                      <div className="text-xs text-fg-secondary">{r.adviceText || advice(r)}</div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -286,18 +344,22 @@ export default function StudentDashboard() {
                 <div className="scroll">
                   <table>
                     <thead>
-                      <tr><th>Subject</th><th>Teacher</th><th>Held</th><th>Attended</th><th>Attendance</th><th>What to do</th></tr>
+                      <tr><th>Subject</th><th>Teacher</th><th>Classes</th><th>Progress</th><th>Status</th><th>What to do</th></tr>
                     </thead>
                     <tbody>
                       {att.rows.map((r) => (
                         <tr key={r.subjectId}>
                           <td>
-                            <span className="font-medium text-fg">{r.name}</span>{" "}
-                            <span className="text-xs text-fg-muted">({r.code})</span>
+                            <div className="font-medium text-fg">{r.name}</div>
+                            <div className="text-xs text-fg-muted tabular-nums">{r.code}</div>
                           </td>
-                          <td>{r.teacher}</td>
-                          <td className="tabular-nums">{r.held}</td>
-                          <td className="tabular-nums">{r.attended}</td>
+                          <td className="text-fg-secondary">{r.teacher}</td>
+                          <td className="tabular-nums text-fg-secondary whitespace-nowrap">
+                            <b className="text-fg">{r.attended}</b> / {r.held}
+                          </td>
+                          <td className="min-w-[140px]">
+                            <ProgressBar value={r.held ? r.percentage : 0} target={MIN_ATTENDANCE} height={8} label={r.name} />
+                          </td>
                           <td>{r.held ? <AttendanceBadge percentage={r.percentage} /> : <span className="text-fg-muted">-</span>}</td>
                           <td className="text-xs text-fg-secondary">{month ? "-" : r.adviceText || advice(r)}</td>
                         </tr>

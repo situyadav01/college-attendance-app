@@ -62,8 +62,8 @@ export default function Login() {
       subtitle="One trusted workspace for students, faculty, and department heads — replacing paper registers with live attendance, instant alerts, and audit-ready reports."
     >
       <div className="auth-box">
-        <div className="mb-1 flex items-center gap-2">
-          <span className="inline-block rounded-full bg-primary-soft text-primary px-2.5 py-0.5 text-[11px] font-semibold tracking-wide uppercase">
+        <div className="mb-1.5 flex items-center gap-2">
+          <span className="inline-block rounded-full bg-primary-soft border border-primary-border/60 text-primary px-2.5 py-0.5 text-xs font-semibold">
             Welcome back
           </span>
         </div>
@@ -125,41 +125,41 @@ export default function Login() {
             </FormField>
           )}
 
-          <div className="flex justify-end -mt-1.5">
-            <Link to="/forgot-password" className="text-xs font-semibold text-primary hover:underline">
+          <div className="flex justify-end -mt-2">
+            <Link to="/forgot-password" className="inline-flex items-center min-h-[36px] text-xs font-semibold text-primary hover:underline">
               Forgot password?
             </Link>
           </div>
 
           {error && <Alert tone="danger">{error}</Alert>}
 
-          <Button type="submit" size="lg" fullWidth loading={busy} disabled={busy}>
+          <Button type="submit" size="lg" fullWidth loading={busy} disabled={busy} className="min-h-[46px]">
             {busy ? "Signing in..." : "Login"}
           </Button>
         </form>
 
         <div className="mt-6 pt-5 border-t border-border flex flex-col gap-2.5">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-fg-muted">
+          <div className="text-xs font-semibold text-fg-muted">
             New to the portal?
           </div>
           <Link to="/claim-account" className="auth-action-tile no-underline">
-            <span className="h-8 w-8 rounded-lg bg-primary-soft text-primary grid place-items-center shrink-0">
+            <span className="h-9 w-9 rounded-lg bg-primary-soft text-primary grid place-items-center shrink-0">
               <KeyRound className="h-4 w-4" aria-hidden="true" />
             </span>
             <span className="min-w-0 flex-1">
               <span className="block text-sm font-semibold text-fg leading-snug">Claim account</span>
-              <span className="block text-[11px] text-fg-muted">Pre-registered students activating once</span>
+              <span className="block text-xs text-fg-muted">Pre-registered students activating once</span>
             </span>
             <ChevronRight className="h-4 w-4 text-fg-muted shrink-0 auth-action-arrow" aria-hidden="true" />
           </Link>
 
           <Link to="/signup" className="auth-action-tile no-underline">
-            <span className="h-8 w-8 rounded-lg bg-surface-muted text-fg-secondary grid place-items-center shrink-0">
+            <span className="h-9 w-9 rounded-lg bg-surface-muted text-fg-secondary grid place-items-center shrink-0">
               <UserPlus className="h-4 w-4" aria-hidden="true" />
             </span>
             <span className="min-w-0 flex-1">
               <span className="block text-sm font-semibold text-fg leading-snug">Request account</span>
-              <span className="block text-[11px] text-fg-muted">New students &amp; faculty awaiting HOD approval</span>
+              <span className="block text-xs text-fg-muted">New students &amp; faculty awaiting HOD approval</span>
             </span>
             <ChevronRight className="h-4 w-4 text-fg-muted shrink-0 auth-action-arrow" aria-hidden="true" />
           </Link>

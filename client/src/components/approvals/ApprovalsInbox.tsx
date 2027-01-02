@@ -84,7 +84,7 @@ interface RejectTarget {
 function DetailCell({ label, value, mono = false }: { label: string; value?: string | number | null; mono?: boolean }) {
   return (
     <div className="rounded-lg border border-border bg-surface-subtle px-3 py-2 min-w-0">
-      <div className="text-[11px] font-medium uppercase tracking-wider text-fg-muted">{label}</div>
+      <div className="text-xs font-medium text-fg-muted">{label}</div>
       <div className={cn("mt-0.5 text-sm font-semibold text-fg truncate", mono && "tabular-nums")}>
         {value !== undefined && value !== null && String(value).trim() !== "" ? value : "—"}
       </div>
@@ -255,7 +255,7 @@ export function ApprovalsInbox({ onCountsChange }: { onCountsChange?: (total: nu
       <div
         role="tablist"
         aria-label="Approvals categories"
-        className="flex flex-wrap gap-2"
+        className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2"
       >
         {tabItems.map(({ key, label, count, Icon }) => {
           const active = subTab === key;
@@ -267,17 +267,19 @@ export function ApprovalsInbox({ onCountsChange }: { onCountsChange?: (total: nu
               aria-selected={active}
               onClick={() => setSubTab(key)}
               className={cn(
-                "inline-flex items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer min-h-[38px]",
+                "inline-flex items-center justify-between sm:justify-start gap-2 rounded-lg sm:rounded-full border px-3 py-2 text-xs font-semibold transition-colors cursor-pointer min-h-[44px] sm:min-h-[38px] min-w-0",
                 active
-                  ? "bg-primary text-primary-fg border-primary shadow-xs"
+                  ? "bg-sidebar text-white border-sidebar"
                   : "bg-surface text-fg-secondary border-border-strong hover:bg-surface-hover hover:text-fg"
               )}
             >
-              <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>{label}</span>
+              <span className="inline-flex items-center gap-1.5 min-w-0">
+                <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">{label}</span>
+              </span>
               <span
                 className={cn(
-                  "rounded-full px-1.5 py-0.5 text-[11px] font-bold tabular-nums leading-none",
+                  "rounded-full px-1.5 py-0.5 text-[11px] font-bold tabular-nums leading-none shrink-0",
                   active
                     ? "bg-white/20 text-white"
                     : count > 0
@@ -369,6 +371,7 @@ export function ApprovalsInbox({ onCountsChange }: { onCountsChange?: (total: nu
                       type="button"
                       variant="primary"
                       size="sm"
+                      className="min-h-[42px] bg-success border-success text-white hover:bg-success/90"
                       loading={busyId === u._id}
                       disabled={busyId === u._id}
                       onClick={() => approveUser(u)}
@@ -378,8 +381,9 @@ export function ApprovalsInbox({ onCountsChange }: { onCountsChange?: (total: nu
                     </Button>
                     <Button
                       type="button"
-                      variant="danger"
+                      variant="outline"
                       size="sm"
+                      className="min-h-[42px] border-danger-border text-danger hover:bg-danger-soft"
                       disabled={busyId === u._id}
                       onClick={() => setRejectTarget({ type: "users", id: u._id, label: u.name })}
                     >
@@ -433,7 +437,7 @@ export function ApprovalsInbox({ onCountsChange }: { onCountsChange?: (total: nu
               </div>
 
               <div className="rounded-lg border border-border bg-surface-subtle border-l-4 border-l-primary px-3.5 py-2.5 text-sm text-fg-secondary">
-                <span className="text-xs font-semibold uppercase tracking-wider text-fg-muted block mb-0.5">
+                <span className="text-xs font-semibold text-fg-muted block mb-0.5">
                   Reason
                 </span>
                 {c.reason}
@@ -455,6 +459,7 @@ export function ApprovalsInbox({ onCountsChange }: { onCountsChange?: (total: nu
                       type="button"
                       variant="primary"
                       size="sm"
+                      className="min-h-[42px] bg-success border-success text-white hover:bg-success/90"
                       loading={busyId === c._id}
                       disabled={busyId === c._id}
                       onClick={() => approveCorrection(c)}
@@ -464,8 +469,9 @@ export function ApprovalsInbox({ onCountsChange }: { onCountsChange?: (total: nu
                     </Button>
                     <Button
                       type="button"
-                      variant="danger"
+                      variant="outline"
                       size="sm"
+                      className="min-h-[42px] border-danger-border text-danger hover:bg-danger-soft"
                       disabled={busyId === c._id}
                       onClick={() =>
                         setRejectTarget({
@@ -526,7 +532,7 @@ export function ApprovalsInbox({ onCountsChange }: { onCountsChange?: (total: nu
               </div>
 
               <div className="rounded-lg border border-border bg-surface-subtle border-l-4 border-l-primary px-3.5 py-2.5 text-sm text-fg-secondary">
-                <span className="text-xs font-semibold uppercase tracking-wider text-fg-muted block mb-0.5">
+                <span className="text-xs font-semibold text-fg-muted block mb-0.5">
                   Topic / Reason
                 </span>
                 {e.topic || "Extra class"}
@@ -544,6 +550,7 @@ export function ApprovalsInbox({ onCountsChange }: { onCountsChange?: (total: nu
                     type="button"
                     variant="primary"
                     size="sm"
+                    className="min-h-[42px] bg-success border-success text-white hover:bg-success/90"
                     loading={busyId === e._id}
                     disabled={busyId === e._id}
                     onClick={() => approveExtra(e)}
@@ -553,8 +560,9 @@ export function ApprovalsInbox({ onCountsChange }: { onCountsChange?: (total: nu
                   </Button>
                   <Button
                     type="button"
-                    variant="danger"
+                    variant="outline"
                     size="sm"
+                    className="min-h-[42px] border-danger-border text-danger hover:bg-danger-soft"
                     disabled={busyId === e._id}
                     onClick={() =>
                       setRejectTarget({
@@ -615,7 +623,7 @@ export function ApprovalsInbox({ onCountsChange }: { onCountsChange?: (total: nu
               </div>
 
               <div className="rounded-lg border border-border bg-surface-subtle border-l-4 border-l-primary px-3.5 py-2.5 text-sm text-fg-secondary">
-                <span className="text-xs font-semibold uppercase tracking-wider text-fg-muted block mb-0.5">
+                <span className="text-xs font-semibold text-fg-muted block mb-0.5">
                   Reason
                 </span>
                 {l.reason}
@@ -633,6 +641,7 @@ export function ApprovalsInbox({ onCountsChange }: { onCountsChange?: (total: nu
                     type="button"
                     variant="primary"
                     size="sm"
+                    className="min-h-[42px] bg-success border-success text-white hover:bg-success/90"
                     loading={busyId === l._id}
                     disabled={busyId === l._id}
                     onClick={() => approveLeave(l)}
@@ -642,8 +651,9 @@ export function ApprovalsInbox({ onCountsChange }: { onCountsChange?: (total: nu
                   </Button>
                   <Button
                     type="button"
-                    variant="danger"
+                    variant="outline"
                     size="sm"
+                    className="min-h-[42px] border-danger-border text-danger hover:bg-danger-soft"
                     disabled={busyId === l._id}
                     onClick={() =>
                       setRejectTarget({

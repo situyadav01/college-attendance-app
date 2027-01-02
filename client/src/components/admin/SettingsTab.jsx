@@ -43,7 +43,7 @@ export default function SettingsTab() {
             key={id}
             type="button"
             onClick={() => setSubView(id)}
-            className={`rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors ${subView === id ? "bg-primary text-primary-fg border-primary" : "bg-surface text-fg-secondary border-border hover:bg-surface-hover"}`}
+            className={`min-h-[40px] rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors ${subView === id ? "bg-sidebar text-white border-sidebar" : "bg-surface text-fg-secondary border-border hover:bg-surface-hover"}`}
           >
             {label}
           </button>

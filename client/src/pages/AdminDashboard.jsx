@@ -131,7 +131,7 @@ function AdminOverview({ go }) {
         <StatCard label="Department Heads" value={s.hods ?? 0} icon={<Users className="h-4 w-4" />} hint="Active HOD accounts" />
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
         {ACTIONS.map((a) => {
           const Icon = a.icon;
           return (
@@ -139,17 +139,17 @@ function AdminOverview({ go }) {
               key={a.title}
               type="button"
               onClick={() => go(a.tab)}
-              className="group rounded-xl border border-border bg-surface p-5 text-left shadow-xs transition-all duration-fast hover:border-primary/50 hover:shadow-sm flex items-start gap-4"
+              className="group min-h-[72px] rounded-xl border border-border bg-surface p-4 text-left transition-colors duration-fast hover:border-primary/50 hover:bg-surface-subtle flex items-center gap-3.5"
             >
-              <span className="h-10 w-10 rounded-lg bg-primary-soft text-primary inline-grid place-items-center shrink-0">
+              <span className="h-10 w-10 rounded-lg bg-sidebar text-white inline-grid place-items-center shrink-0">
                 <Icon className="h-5 w-5" aria-hidden="true" />
               </span>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-2">
                   <b className="text-sm font-semibold text-fg">{a.title}</b>
-                  <ArrowRight className="h-4 w-4 text-fg-muted transition-transform group-hover:translate-x-0.5 group-hover:text-primary" aria-hidden="true" />
+                  <ArrowRight className="h-4 w-4 text-fg-muted transition-transform group-hover:translate-x-0.5 group-hover:text-primary shrink-0" aria-hidden="true" />
                 </div>
-                <p className="m-0 mt-1 text-xs text-fg-muted">{a.desc}</p>
+                <p className="m-0 mt-0.5 text-xs text-fg-muted">{a.desc}</p>
               </div>
             </button>
           );

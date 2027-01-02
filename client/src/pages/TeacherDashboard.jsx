@@ -481,19 +481,19 @@ function MarkAttendance({ subjects, prefill, isOffline, onQueued }) {
                     onClick={() => toggle(s._id)}
                     aria-pressed={isPresent}
                     className={cn(
-                      "min-h-[56px] w-full rounded-lg border px-3.5 py-2.5 text-left transition-colors flex items-center justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                      "min-h-[60px] w-full rounded-xl border px-3.5 py-3 text-left transition-colors flex items-center justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
                       isPresent
-                        ? "border-att-good-border bg-att-good-soft/70 text-fg hover:bg-att-good-soft"
-                        : "border-att-risk-border bg-att-risk-soft/70 text-fg hover:bg-att-risk-soft"
+                        ? "border-att-good-border bg-att-good-soft text-fg hover:bg-att-good-soft/80"
+                        : "border-att-risk-border bg-att-risk-soft text-fg hover:bg-att-risk-soft/80"
                     )}
                   >
                     <div className="min-w-0">
-                      <div className="text-sm font-semibold truncate">{s.name}</div>
-                      <div className="text-xs text-fg-muted tabular-nums">{s.rollNo || "-"}</div>
+                      <div className="text-xs font-bold text-fg-secondary tabular-nums">{s.rollNo || "-"}</div>
+                      <div className="text-sm font-semibold text-fg truncate leading-snug">{s.name}</div>
                     </div>
                     <span
                       className={cn(
-                        "inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold shrink-0",
+                        "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold shrink-0",
                         isPresent ? "bg-att-good text-white" : "bg-att-risk text-white"
                       )}
                     >
@@ -516,13 +516,19 @@ function MarkAttendance({ subjects, prefill, isOffline, onQueued }) {
       )}
 
       {subjectId && students.length > 0 && (
-        <div className="sticky bottom-[calc(var(--bottom-nav-h,0px)+12px)] lg:bottom-4 z-10 rounded-xl border border-border-strong bg-surface/95 backdrop-blur px-4 py-3 shadow-lg flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 text-sm tabular-nums">
-            <span className="font-semibold text-att-good">Present: {presentCount}</span>
-            <span className="font-semibold text-att-risk">Absent: {absentCount}</span>
+        <div className="sticky bottom-[calc(var(--bottom-nav-h)+10px+env(safe-area-inset-bottom))] sm:bottom-4 z-10 rounded-xl border border-border-strong bg-surface px-4 py-3 shadow-lg flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+          <div className="flex items-center justify-between sm:justify-start gap-3 text-sm tabular-nums">
+            <span className="inline-flex items-center gap-1 font-semibold text-att-good">
+              <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+              Present: {presentCount}
+            </span>
+            <span className="inline-flex items-center gap-1 font-semibold text-att-risk">
+              <XCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+              Absent: {absentCount}
+            </span>
             <span className="text-fg-muted">Total: {students.length}</span>
           </div>
-          <Button type="button" onClick={save} loading={busy} className="min-h-[44px]">
+          <Button type="button" onClick={save} loading={busy} className="min-h-[44px] w-full sm:w-auto">
             <Save className="h-4 w-4" aria-hidden="true" />
             Save attendance
           </Button>
@@ -575,7 +581,23 @@ function Report({ subjects }) {
           <p className="m-0 text-sm text-fg-muted">
             Classes taken so far: <b className="text-fg tabular-nums">{data.classesTaken}</b>
           </p>
-          <div className="scroll rounded-lg border border-border">
+          {/* Phone list rows */}
+          <div className="flex flex-col gap-2 md:hidden">
+            {data.students.map((s) => (
+              <div key={s._id} className="rounded-lg border border-border bg-surface-subtle p-3.5 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-fg-secondary tabular-nums">{s.rollNo}</div>
+                  <div className="text-sm font-semibold text-fg truncate">{s.name}</div>
+                  <div className="text-xs text-fg-muted tabular-nums">{s.attended}/{s.held} classes</div>
+                </div>
+                <div className="shrink-0">
+                  {s.held ? <AttendanceBadge percentage={s.percentage} showLabel={false} /> : <span className="text-xs text-fg-muted">-</span>}
+                </div>
+              </div>
+            ))}
+          </div>
+          {/* Laptop table with sticky header */}
+          <div className="hidden md:block scroll rounded-lg border border-border">
             <table>
               <thead>
                 <tr><th>Roll</th><th>Name</th><th>Held</th><th>Attended</th><th>Attendance</th></tr>

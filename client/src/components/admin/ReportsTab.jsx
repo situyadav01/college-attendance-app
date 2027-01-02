@@ -282,7 +282,32 @@ export default function ReportsTab({ deptCode = "" }) {
         </div>
 
         {compliance && (
-          <div className="scroll rounded-lg border border-border">
+          <>
+          {/* Phone list rows */}
+          <div className="flex flex-col gap-2.5 md:hidden">
+            {compliance.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-border-strong px-4 py-6 text-center text-sm text-fg-muted">
+                No attendance marking activity yet.
+              </div>
+            ) : compliance.map((c) => (
+              <div key={c.teacherId} className="rounded-lg border border-border bg-surface-subtle p-3.5 flex flex-col gap-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-fg truncate">{c.name || "-"}</div>
+                    <div className="text-xs text-fg-muted truncate">{c.email || "-"}</div>
+                  </div>
+                  <AttendanceBadge percentage={c.compliancePct} showLabel={false} />
+                </div>
+                <div className="grid grid-cols-3 gap-2 text-xs text-fg-secondary tabular-nums pt-1 border-t border-border">
+                  <div><span className="text-fg-muted block">Wkly</span><b>{c.scheduledPerWeek}</b></div>
+                  <div><span className="text-fg-muted block">Marked</span><b>{c.sessionsMarked}/{c.expectedSessions}</b></div>
+                  <div><span className="text-fg-muted block">Last</span><b>{c.lastMarkedDate || "-"}</b></div>
+                </div>
+              </div>
+            ))}
+          </div>
+          {/* Laptop sticky-header table */}
+          <div className="hidden md:block scroll rounded-lg border border-border">
             <table>
               <thead>
                 <tr><th>Teacher</th><th>Email</th><th>Scheduled/Wk</th><th>Expected</th><th>Marked</th><th>Compliance %</th><th>Last Marked</th></tr>
@@ -304,6 +329,7 @@ export default function ReportsTab({ deptCode = "" }) {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </div>
 
@@ -330,7 +356,36 @@ export default function ReportsTab({ deptCode = "" }) {
               description={onlyLow ? `Great news — no students are below ${MIN_ATTENDANCE}%.` : "No active students found for this class."}
             />
           ) : (
-            <div className="scroll rounded-lg border border-border">
+            <>
+            {/* Phone list rows */}
+            <div className="flex flex-col gap-2.5 md:hidden">
+              {students.map((st) => (
+                <div key={st._id} className="rounded-lg border border-border bg-surface-subtle p-3.5 flex flex-col gap-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-fg-secondary tabular-nums">{st.rollNo}</div>
+                      <div className="text-sm font-semibold text-fg truncate">{st.name}</div>
+                    </div>
+                    {st.held ? <AttendanceBadge percentage={st.overall} showLabel={false} /> : <span className="text-xs text-fg-muted">-</span>}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 pt-2 border-t border-border">
+                    {st.rows.map((r, idx) => (
+                      <span
+                        key={r.subjectId}
+                        className="inline-flex items-center gap-1 rounded-md border border-border bg-surface px-2 py-1 text-xs tabular-nums"
+                      >
+                        <span className="font-semibold text-fg-secondary">{data.subjects[idx]?.code || "Sub"}:</span>
+                        <span className={r.held && r.percentage < MIN_ATTENDANCE ? "font-bold text-att-risk" : "font-semibold text-fg"}>
+                          {r.held ? `${r.percentage}%` : "-"}
+                        </span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+            {/* Laptop sticky-header table */}
+            <div className="hidden md:block scroll rounded-lg border border-border">
               <table>
                 <thead>
                   <tr>
@@ -358,6 +413,7 @@ export default function ReportsTab({ deptCode = "" }) {
                 </tbody>
               </table>
             </div>
+            </>
           )}
         </div>
       )}

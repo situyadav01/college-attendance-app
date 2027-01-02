@@ -87,9 +87,9 @@ export default function AuditLogsTab() {
                 key={t.id}
                 type="button"
                 onClick={() => setView(t.id)}
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                className={`min-h-[40px] inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
                   active
-                    ? "bg-primary text-primary-fg border-primary"
+                    ? "bg-sidebar text-white border-sidebar"
                     : "bg-surface text-fg-secondary border-border hover:bg-surface-hover"
                 }`}
               >
@@ -115,7 +115,26 @@ export default function AuditLogsTab() {
             description="Security and attendance events will appear here automatically."
           />
         ) : (
-          <div className="scroll rounded-lg border border-border">
+          <>
+          {/* Phone list rows */}
+          <div className="flex flex-col gap-2.5 md:hidden">
+            {logs.map((log) => (
+              <div key={log._id} className="rounded-lg border border-border bg-surface-subtle p-3.5 flex flex-col gap-1.5">
+                <div className="flex items-start justify-between gap-2">
+                  <code className="rounded bg-surface-muted px-2 py-0.5 text-xs text-fg break-all">{log.action}</code>
+                  <StatusBadge label={log.actorRole || "system"} tone="default" />
+                </div>
+                <div className="text-xs text-fg-secondary">
+                  {log.entityType || "—"} {log.ip ? `· ${log.ip}` : ""}
+                </div>
+                <div className="text-[11px] text-fg-muted tabular-nums">
+                  {log.createdAt ? new Date(log.createdAt).toLocaleString("en-IN") : "-"}
+                </div>
+              </div>
+            ))}
+          </div>
+          {/* Laptop sticky-header table */}
+          <div className="hidden md:block scroll rounded-lg border border-border">
             <table>
               <thead>
                 <tr><th>Time</th><th>Action</th><th>Actor Role</th><th>Entity</th><th>IP</th></tr>
@@ -127,7 +146,7 @@ export default function AuditLogsTab() {
                       {log.createdAt ? new Date(log.createdAt).toLocaleString("en-IN") : "-"}
                     </td>
                     <td><code className="rounded bg-surface-muted px-2 py-0.5 text-xs text-fg">{log.action}</code></td>
-                    <td><StatusBadge label={log.actorRole || "system"} tone="info" /></td>
+                    <td><StatusBadge label={log.actorRole || "system"} tone="default" /></td>
                     <td className="text-fg-secondary">{log.entityType || "-"}</td>
                     <td className="text-xs text-fg-muted tabular-nums">{log.ip || "-"}</td>
                   </tr>
@@ -135,6 +154,7 @@ export default function AuditLogsTab() {
               </tbody>
             </table>
           </div>
+          </>
         ))}
 
       {view === "recycle" && (

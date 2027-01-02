@@ -289,9 +289,9 @@ export default function Signup() {
       headline="Begin your connected campus journey"
       subtitle="Verified onboarding for your department — stay connected to every class, approval, and semester milestone."
     >
-      <div className="auth-box max-w-[500px]">
-        <div className="mb-1 flex items-center gap-2">
-          <span className="inline-block rounded-full bg-primary-soft text-primary px-2.5 py-0.5 text-[11px] font-semibold tracking-wide uppercase">
+      <div className="auth-box max-w-[540px]">
+        <div className="mb-1.5 flex items-center gap-2">
+          <span className="inline-block rounded-full bg-primary-soft border border-primary-border/60 text-primary px-2.5 py-0.5 text-xs font-semibold">
             New registration
           </span>
         </div>
@@ -350,7 +350,7 @@ export default function Signup() {
                         {label}
                       </span>
                     </span>
-                    <span className="text-[11px] text-fg-muted leading-snug">{desc}</span>
+                    <span className="text-xs text-fg-muted leading-snug">{desc}</span>
                   </label>
                 );
               })}
@@ -483,7 +483,7 @@ export default function Signup() {
                       value={f.batch}
                       onChange={setField("batch")}
                     >
-                      <option value="">Select batch</option>
+                      <option value="">Batch</option>
                       {BATCHES.map((b) => (
                         <option key={b} value={b}>
                           {b}
@@ -536,7 +536,7 @@ export default function Signup() {
                         <label
                           key={s.id}
                           className={cn(
-                            "flex items-center gap-2.5 rounded-md px-2.5 py-2 text-xs cursor-pointer border transition-colors",
+                            "flex items-center gap-2.5 rounded-md px-3 py-2 min-h-[44px] text-xs cursor-pointer border transition-colors",
                             checked ? "bg-primary-soft border-primary/40 text-fg" : "border-transparent hover:bg-surface-hover text-fg-secondary"
                           )}
                         >
@@ -591,22 +591,22 @@ export default function Signup() {
 
           {error && <Alert tone="danger">{error}</Alert>}
 
-          <Button type="submit" size="lg" fullWidth loading={busy} disabled={busy}>
+          <Button type="submit" size="lg" fullWidth loading={busy} disabled={busy} className="min-h-[46px]">
             {busy ? "Submitting..." : "Submit request"}
           </Button>
         </form>
 
-        <div className="mt-5 pt-4 border-t border-border flex flex-col gap-1.5 text-xs text-fg-muted">
+        <div className="mt-5 pt-4 border-t border-border flex flex-col gap-2 text-xs text-fg-muted">
           <div>
             Already have an account?{" "}
-            <Link to="/login" className="font-semibold text-primary hover:underline">
+            <Link to="/login" className="inline-flex items-center min-h-[32px] font-semibold text-primary hover:underline">
               Sign in
             </Link>
           </div>
           {f.role === "student" && (
             <div>
               Pre-registered by college?{" "}
-              <Link to="/claim-account" className="font-semibold text-primary hover:underline">
+              <Link to="/claim-account" className="inline-flex items-center min-h-[32px] font-semibold text-primary hover:underline">
                 Claim student account
               </Link>
             </div>

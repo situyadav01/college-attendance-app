@@ -208,23 +208,29 @@ export default function ClaimAccount() {
           Students can claim with <b>Roll No + Email OTP</b>. Students, teachers, and HODs issued a one-time code can use the <b>Activation code</b> tab.
         </p>
 
-        <div className="mt-4 flex gap-2">
-          <Button
+        <div className="mt-4 grid grid-cols-2 gap-1.5 rounded-lg border border-border bg-surface-muted p-1">
+          <button
             type="button"
-            variant={mode === "otp" ? "primary" : "outline"}
-            size="sm"
             onClick={() => { setMode("otp"); setMsg({ type: "", text: "" }); setFieldErrors({}); }}
+            className={
+              mode === "otp"
+                ? "min-h-[40px] rounded-md bg-surface text-fg font-semibold text-xs border border-border shadow-xs px-2 transition-colors"
+                : "min-h-[40px] rounded-md bg-transparent text-fg-muted font-medium text-xs border-0 shadow-none px-2 hover:text-fg transition-colors"
+            }
           >
             Roll No + Email OTP
-          </Button>
-          <Button
+          </button>
+          <button
             type="button"
-            variant={mode === "code" ? "primary" : "outline"}
-            size="sm"
             onClick={() => { setMode("code"); setMsg({ type: "", text: "" }); setFieldErrors({}); }}
+            className={
+              mode === "code"
+                ? "min-h-[40px] rounded-md bg-surface text-fg font-semibold text-xs border border-border shadow-xs px-2 transition-colors"
+                : "min-h-[40px] rounded-md bg-transparent text-fg-muted font-medium text-xs border-0 shadow-none px-2 hover:text-fg transition-colors"
+            }
           >
             Activation code
-          </Button>
+          </button>
         </div>
 
         {mode === "otp" ? (

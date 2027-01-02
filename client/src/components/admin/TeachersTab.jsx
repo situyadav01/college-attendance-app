@@ -98,7 +98,7 @@ export default function TeachersTab({ deptCode = "", readOnly = false }) {
               key={id}
               type="button"
               onClick={() => setSubView(id)}
-              className={`rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors ${subView === id ? "bg-primary text-primary-fg border-primary" : "bg-surface text-fg-secondary border-border hover:bg-surface-hover"}`}
+              className={`min-h-[40px] rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors ${subView === id ? "bg-sidebar text-white border-sidebar" : "bg-surface text-fg-secondary border-border hover:bg-surface-hover"}`}
             >
               {label}
             </button>
@@ -141,7 +141,7 @@ export default function TeachersTab({ deptCode = "", readOnly = false }) {
               <Input id="tch-email" type="email" placeholder="you@gmail.com" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
             </FormField>
             <FormField label="Password (optional)" htmlFor="tch-pw" hint="Blank = activation code">
-              <Input id="tch-pw" type="password" placeholder="Optional (min 6)" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+              <Input id="tch-pw" type="password" minLength={8} placeholder="Optional (min 8)" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
             </FormField>
           </div>
           <div className="flex justify-end gap-2">
@@ -167,7 +167,38 @@ export default function TeachersTab({ deptCode = "", readOnly = false }) {
             description="Add a teacher one by one or upload an Excel sheet with all department faculty."
           />
         ) : (
-          <div className="scroll rounded-lg border border-border">
+          <>
+          {/* Phone list rows */}
+          <div className="flex flex-col gap-2.5 md:hidden">
+            {list.map((t) => (
+              <div key={t._id} className="rounded-lg border border-border bg-surface-subtle p-3.5 flex flex-col gap-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-fg truncate">{t.name}</div>
+                    <div className="text-xs text-fg-muted truncate">{t.email}</div>
+                    <div className="mt-1 text-xs text-fg-secondary">{t.department || deptCode || "-"}</div>
+                  </div>
+                  <StatusBadge
+                    label={t.status || (t.active ? "active" : "suspended")}
+                    tone={t.status === "invited" || t.status === "pending" ? "warning" : t.active ? "success" : "danger"}
+                  />
+                </div>
+                {!readOnly && (
+                  <div className="flex gap-2 pt-2 border-t border-border">
+                    <Button type="button" variant="outline" size="sm" className="min-h-[40px] flex-1" onClick={() => resetPw(t)}>
+                      <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+                      Temp password
+                    </Button>
+                    <Button type="button" variant="outline" size="sm" className="min-h-[40px]" onClick={() => remove(t)} aria-label={`Deactivate ${t.name}`}>
+                      <UserMinus className="h-3.5 w-3.5 text-danger" aria-hidden="true" />
+                    </Button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+          {/* Laptop sticky-header table */}
+          <div className="hidden md:block scroll rounded-lg border border-border">
             <table>
               <thead>
                 <tr>
@@ -208,6 +239,7 @@ export default function TeachersTab({ deptCode = "", readOnly = false }) {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </div>
         </>

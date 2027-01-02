@@ -247,7 +247,36 @@ export default function HodsTab() {
             description="Create an HOD for each department so they can manage students, teachers, subjects, and timetables."
           />
         ) : (
-          <div className="scroll rounded-lg border border-border">
+          <>
+          {/* Phone list rows */}
+          <div className="flex flex-col gap-2.5 md:hidden">
+            {hods.map((h) => (
+              <div key={h._id} className="rounded-lg border border-border bg-surface-subtle p-3.5 flex flex-col gap-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-fg truncate">{h.name}</div>
+                    <div className="text-xs text-fg-muted truncate">{h.email}</div>
+                    <div className="mt-1.5"><StatusBadge label={h.department || h.branch || "-"} tone="default" /></div>
+                  </div>
+                  <StatusBadge
+                    label={h.status || (h.active ? "active" : "suspended")}
+                    tone={h.status === "invited" || h.status === "pending" ? "warning" : h.active ? "success" : "danger"}
+                  />
+                </div>
+                <div className="flex gap-2 pt-2 border-t border-border">
+                  <Button type="button" variant="outline" size="sm" className="min-h-[40px] flex-1" onClick={() => resetPw(h)}>
+                    <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+                    Temp password
+                  </Button>
+                  <Button type="button" variant="outline" size="sm" className="min-h-[40px]" onClick={() => deactivate(h)} aria-label={`Deactivate ${h.name}`}>
+                    <UserMinus className="h-3.5 w-3.5 text-danger" aria-hidden="true" />
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+          {/* Laptop sticky-header table */}
+          <div className="hidden md:block scroll rounded-lg border border-border">
             <table>
               <thead>
                 <tr>
@@ -286,6 +315,7 @@ export default function HodsTab() {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </div>
 

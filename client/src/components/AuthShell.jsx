@@ -117,25 +117,25 @@ export default function AuthShell({ variant = "compact", headline, subtitle, chi
           {/* Signup headline placed strictly in the top sky area so bottom-left "I ♥ GECWC" sign stays clear */}
           {isSignup && (
             <div className="max-w-lg pt-1 sm:pt-3">
-              <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-white/15 border border-white/25 px-3 py-1 text-[11px] font-semibold tracking-wide uppercase text-sky-100 backdrop-blur-sm">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-300" aria-hidden="true" />
-                Student &amp; Faculty Onboarding
+              <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-[#14213D]/70 border border-white/25 px-3 py-1 text-xs font-medium text-white">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+                Student &amp; faculty onboarding
               </span>
-              <h1 className="m-0 sm:mt-3 text-xl sm:text-2xl lg:text-[2rem] font-bold tracking-tight text-white leading-[1.16] drop-shadow-sm">
+              <h1 className="m-0 sm:mt-3 text-xl sm:text-2xl lg:text-[2rem] font-bold tracking-tight text-white leading-[1.16]">
                 {resolvedHeadline}
               </h1>
               {resolvedSubtitle && (
-                <p className="hidden sm:block m-0 mt-2 text-sm text-slate-100/92 leading-relaxed drop-shadow-sm max-w-md">
+                <p className="hidden sm:block m-0 mt-2 text-sm text-slate-100/95 leading-relaxed max-w-md">
                   {resolvedSubtitle}
                 </p>
               )}
-              <div className="hidden lg:flex flex-wrap gap-2 mt-3.5">
+              <div className="hidden lg:flex flex-wrap gap-2 mt-4">
                 {["OTP verified", "Department scoped", "HOD approval flow"].map((tag) => (
                   <span
                     key={tag}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-slate-950/35 border border-white/20 px-2.5 py-1 text-[11px] font-medium text-white/95 backdrop-blur-sm"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[#14213D]/70 border border-white/20 px-3 py-1 text-xs font-medium text-white"
                   >
-                    <CheckCircle2 className="h-3 w-3 text-emerald-300 shrink-0" aria-hidden="true" />
+                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
                     {tag}
                   </span>
                 ))}
@@ -147,28 +147,28 @@ export default function AuthShell({ variant = "compact", headline, subtitle, chi
         {/* Bottom: Login headline + refined trust pillars (never shown on signup so sign stays unobstructed) */}
         {isLogin && (
           <div className="auth-hero-copy max-w-xl mt-auto pt-4">
-            <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-white/15 border border-white/25 px-3 py-1 text-[11px] font-semibold tracking-wide uppercase text-sky-100 backdrop-blur-sm">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-300" aria-hidden="true" />
-              Official Campus Academic Portal
+            <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-[#14213D]/70 border border-white/25 px-3 py-1 text-xs font-medium text-white">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+              Official campus attendance portal
             </span>
-            <h1 className="m-0 sm:mt-3 text-xl sm:text-2xl lg:text-[2.1rem] font-bold tracking-tight text-white leading-[1.14] drop-shadow-sm">
+            <h1 className="m-0 sm:mt-3 text-xl sm:text-2xl lg:text-[2.15rem] font-bold tracking-tight text-white leading-[1.15]">
               {resolvedHeadline}
             </h1>
-            <p className="hidden sm:block m-0 mt-2.5 text-sm text-slate-100/92 leading-relaxed drop-shadow-sm max-w-lg">
+            <p className="hidden sm:block m-0 mt-2.5 text-sm text-slate-100/95 leading-relaxed max-w-lg">
               {resolvedSubtitle}
             </p>
 
             <div className="hidden lg:flex flex-wrap gap-2 mt-5">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-950/35 border border-white/20 px-3 py-1.5 text-xs font-medium text-white backdrop-blur-sm">
-                <Clock3 className="h-3.5 w-3.5 text-emerald-300 shrink-0" aria-hidden="true" />
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#14213D]/70 border border-white/20 px-3 py-1.5 text-xs font-medium text-white">
+                <Clock3 className="h-3.5 w-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
                 Live class marking
               </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-950/35 border border-white/20 px-3 py-1.5 text-xs font-medium text-white backdrop-blur-sm">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#14213D]/70 border border-white/20 px-3 py-1.5 text-xs font-medium text-white">
                 <ShieldCheck className="h-3.5 w-3.5 text-sky-300 shrink-0" aria-hidden="true" />
                 Protected &amp; 2FA ready
               </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-950/35 border border-white/20 px-3 py-1.5 text-xs font-medium text-white backdrop-blur-sm">
-                <FileSpreadsheet className="h-3.5 w-3.5 text-amber-200 shrink-0" aria-hidden="true" />
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#14213D]/70 border border-white/20 px-3 py-1.5 text-xs font-medium text-white">
+                <FileSpreadsheet className="h-3.5 w-3.5 text-amber-300 shrink-0" aria-hidden="true" />
                 Audit-ready PDF &amp; Excel
               </span>
             </div>
@@ -176,15 +176,15 @@ export default function AuthShell({ variant = "compact", headline, subtitle, chi
             <div className="hidden lg:grid grid-cols-3 gap-4 mt-6 pt-5 border-t border-white/20">
               <div>
                 <div className="text-base font-bold text-white leading-none tabular-nums">4 Roles</div>
-                <div className="mt-1 text-[11px] text-slate-200/85">Admin, HOD, Faculty, Student</div>
+                <div className="mt-1 text-xs text-slate-200/90">Admin, HOD, Faculty, Student</div>
               </div>
               <div>
                 <div className="text-base font-bold text-white leading-none tabular-nums">IST Sync</div>
-                <div className="mt-1 text-[11px] text-slate-200/85">Authoritative server clock</div>
+                <div className="mt-1 text-xs text-slate-200/90">Authoritative server clock</div>
               </div>
               <div>
                 <div className="text-base font-bold text-white leading-none tabular-nums">100%</div>
-                <div className="mt-1 text-[11px] text-slate-200/85">Semester history preserved</div>
+                <div className="mt-1 text-xs text-slate-200/90">Semester history preserved</div>
               </div>
             </div>
           </div>
@@ -193,13 +193,13 @@ export default function AuthShell({ variant = "compact", headline, subtitle, chi
         {/* Compact variant subtle headline */}
         {variant === "compact" && (
           <div className="auth-hero-copy max-w-sm mt-auto pt-2 hidden sm:block">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 border border-white/25 px-2.5 py-0.5 text-[10px] font-semibold tracking-wide uppercase text-sky-100">
-              Trusted Campus Access
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#14213D]/70 border border-white/25 px-3 py-1 text-xs font-medium text-white">
+              Trusted campus access
             </span>
-            <h1 className="m-0 mt-2.5 text-xl lg:text-2xl font-bold tracking-tight text-white leading-tight drop-shadow-sm">
+            <h1 className="m-0 mt-3 text-xl lg:text-2xl font-bold tracking-tight text-white leading-tight">
               {resolvedHeadline}
             </h1>
-            <div className="mt-2 text-xs text-slate-200/85">
+            <div className="mt-2 text-xs text-slate-200/90">
               {shortCode} · Academic Attendance Portal
             </div>
           </div>

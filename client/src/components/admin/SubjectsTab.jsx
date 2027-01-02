@@ -155,7 +155,45 @@ export default function SubjectsTab({ deptCode = "", readOnly = false }) {
             description="Add subjects for your department so teachers can be assigned and timetables built."
           />
         ) : (
-          <div className="scroll rounded-lg border border-border">
+          <>
+          {/* Phone list rows */}
+          <div className="flex flex-col gap-2.5 md:hidden">
+            {list.map((s) => (
+              <div key={s._id} className="rounded-lg border border-border bg-surface-subtle p-3.5 flex flex-col gap-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-xs font-bold text-primary tabular-nums">{s.code}</span>
+                      <span className="rounded-full bg-surface-muted px-2 py-0.5 text-[11px] font-medium text-fg-secondary tabular-nums">
+                        Sem {s.semester}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 text-sm font-semibold text-fg leading-snug">{s.name}</div>
+                  </div>
+                  {!readOnly && (
+                    <Button type="button" variant="ghost" size="sm" className="min-h-[40px] min-w-[40px] p-0 shrink-0" onClick={() => remove(s)} aria-label={`Delete ${s.code}`}>
+                      <Trash2 className="h-4 w-4 text-danger" aria-hidden="true" />
+                    </Button>
+                  )}
+                </div>
+                {readOnly ? (
+                  <div className="text-xs text-fg-secondary">{s.teacher?.name || "Unassigned"}</div>
+                ) : (
+                  <Select
+                    aria-label={`Teacher for ${s.code}`}
+                    value={s.teacher?._id || ""}
+                    onChange={(e) => assign(s._id, e.target.value)}
+                    className="min-h-[44px]"
+                  >
+                    <option value="">Unassigned</option>
+                    {teachers.map((t) => <option key={t._id} value={t._id}>{t.name}</option>)}
+                  </Select>
+                )}
+              </div>
+            ))}
+          </div>
+          {/* Laptop sticky-header table */}
+          <div className="hidden md:block scroll rounded-lg border border-border">
             <table>
               <thead>
                 <tr>
@@ -199,6 +237,7 @@ export default function SubjectsTab({ deptCode = "", readOnly = false }) {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </div>
     </div>
